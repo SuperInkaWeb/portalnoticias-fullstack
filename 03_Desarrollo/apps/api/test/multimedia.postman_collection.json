@@ -1,0 +1,436 @@
+{
+  "info": {
+    "name": "Portal de noticias - Día 12 multimedia",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Prueba manual con sesión real de Editor. Copiar Cookie únicamente a la variable local cookie_sesion. Seleccionar un JPEG/PNG/WebP de hasta 2 MB y al menos 1200 × 675 para la prueba de portada. Completar credito_imagen. Ejecutar en orden y crear borrador solo si hay menos de cinco; también se pueden indicar los UUID de un borrador propio existente. La desvinculación conserva el recurso y el borrador de prueba. La colección exportada guarda la cookie vacía."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "cookie_sesion",
+      "value": ""
+    },
+    {
+      "key": "id_recurso_multimedia",
+      "value": ""
+    },
+    {
+      "key": "id_noticia",
+      "value": ""
+    },
+    {
+      "key": "id_version_noticia",
+      "value": ""
+    },
+    {
+      "key": "credito_imagen",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Comprobar sesión de Editor",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/auth/sesion"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Rol Editor', function () { pm.expect(pm.response.json().rol).to.eql('editor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Validar imagen (seleccionar archivo)",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/multimedia/imagenes/validar",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "archivo",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Imagen válida', function () { pm.expect(pm.response.json().valida).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Subir imagen (seleccionar archivo y crédito)",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/multimedia/imagenes",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "archivo",
+              "type": "file",
+              "src": ""
+            },
+            {
+              "key": "credito_origen",
+              "type": "text",
+              "value": "{{credito_imagen}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 201', function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) {",
+              "  const recurso = pm.response.json();",
+              "  pm.collectionVariables.set('id_recurso_multimedia', recurso.id_recurso_multimedia);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Recuperar recurso",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/multimedia/imagenes/{{id_recurso_multimedia}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Biblioteca personal",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/multimedia/imagenes?pagina=1&limite=20"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Consultar borradores antes de crear",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/noticias/borradores?limite=5"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Crear borrador (solo si hay menos de cinco)",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/noticias/borradores",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"titulo\": \"Prueba multimedia día 12\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 201', function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) {",
+              "  const noticia = pm.response.json();",
+              "  pm.collectionVariables.set('id_noticia', noticia.id_noticia);",
+              "  pm.collectionVariables.set('id_version_noticia', noticia.versiones[0].id_version_noticia);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 - Elegir portada y datos por versión",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/noticias/{{id_noticia}}/versiones/{{id_version_noticia}}/imagenes",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"imagenes\": [\n    {\n      \"id_recurso_multimedia\": \"{{id_recurso_multimedia}}\",\n      \"funcion\": \"portada\",\n      \"texto_alternativo\": \"Descripción de la imagen de prueba\",\n      \"credito\": \"{{credito_imagen}}\",\n      \"pie\": \"Pie de imagen de prueba\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 - Recuperar asociaciones de la versión",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/noticias/{{id_noticia}}/versiones/{{id_version_noticia}}/imagenes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Una portada', function () { pm.expect(pm.response.json().imagenes.filter(i => i.funcion === 'portada')).length(1); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 - Consultar noticia con recursos",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/noticias/{{id_noticia}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 - Desvincular imágenes sin borrar biblioteca",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/noticias/{{id_noticia}}/versiones/{{id_version_noticia}}/imagenes",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"imagenes\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Sin asociaciones', function () { pm.expect(pm.response.json().imagenes).to.eql([]); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 - Confirmar que el recurso se conserva",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie_sesion}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{base_url}}/api/multimedia/imagenes/{{id_recurso_multimedia}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,595 @@
+{
+  "info": {
+    "name": "Portal de noticias - Día 15 supervisión",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Ejecutar manualmente en orden con sesiones diferentes de Editor y Supervisor. Completar localmente cookie_editor y cookie_supervisor con sus cabeceras Cookie completas, sin compartirlas ni guardarlas en Git. Completar id_seccion, id_categoria compatible y id_firma con registros activos. Tener una plaza de borrador libre. Este recorrido crea una nota de demostración, la devuelve, corrige, reenvía y APRUEBA CON PUBLICACIÓN INMEDIATA: el contenido permanece en la base de datos. Utilizar el entorno local de pruebas. No incluye el frontend del Supervisor, API pública ni ejecución de horarios. Las sesiones y cookies pueden vencer; renovarlas desde el navegador cuando corresponda."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "cookie_editor",
+      "value": ""
+    },
+    {
+      "key": "cookie_supervisor",
+      "value": ""
+    },
+    {
+      "key": "id_seccion",
+      "value": ""
+    },
+    {
+      "key": "id_categoria",
+      "value": ""
+    },
+    {
+      "key": "id_firma",
+      "value": ""
+    },
+    {
+      "key": "id_noticia",
+      "value": ""
+    },
+    {
+      "key": "id_version_noticia",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Comprobar sesiones",
+      "item": [
+        {
+          "name": "Sesión de Editor",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/sesion"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Rol Editor', function () { pm.expect(pm.response.json().rol).to.eql('editor'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sesión de Supervisor",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/sesion"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Rol Supervisor', function () { pm.expect(pm.response.json().rol).to.eql('supervisor'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Preparar y enviar como Editor",
+      "item": [
+        {
+          "name": "Crear nota de demostración",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Demostración día 15 - revisión editorial\",\n  \"formato\": \"nota\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { const n = pm.response.json(); pm.collectionVariables.set('id_noticia', n.id_noticia); pm.collectionVariables.set('id_version_noticia', n.versiones[0].id_version_noticia); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Completar contenido y propuesta",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumen_breve\": \"Resumen de una noticia de prueba para revisar el flujo editorial.\",\n  \"cuerpo_html\": \"<p>Contenido de demostración para revisar, devolver, corregir y aprobar una noticia.</p>\",\n  \"id_seccion\": \"{{id_seccion}}\",\n  \"id_categoria\": \"{{id_categoria}}\",\n  \"id_firmas_autoras\": [\n    \"{{id_firma}}\"\n  ],\n  \"modalidad_propuesta\": \"inmediata\",\n  \"publicacion_propuesta_en\": null,\n  \"retiro_propuesto_en\": null,\n  \"destacado_propuesto\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enviar a revisión",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia}}/enviar-revision",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_version_noticia\": \"{{id_version_noticia}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Revisar y devolver como Supervisor",
+      "item": [
+        {
+          "name": "Consultar bandeja pendiente",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/supervision/noticias?estado_trabajo=pendiente_aprobacion&pagina=1&limite=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar noticia y revisiones",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/supervision/noticias/{{id_noticia}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Devolver con observaciones",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/supervision/noticias/{{id_noticia}}/devolver",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_version_noticia\": \"{{id_version_noticia}}\",\n  \"observaciones\": \"Aclarar las fuentes y ampliar el contenido antes de aprobar.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Versión devuelta', function () { pm.expect(pm.response.json().versiones[0].estado_trabajo).to.eql('devuelta'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Corregir y reenviar como Editor",
+      "item": [
+        {
+          "name": "Consultar observaciones en el historial",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia}}/historial"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar corrección",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cuerpo_html\": \"<p>Contenido corregido con la explicación solicitada durante la revisión editorial.</p>\",\n  \"fuentes\": \"Entrevista de demostración con los organizadores.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reenviar a revisión",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia}}/enviar-revision",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_version_noticia\": \"{{id_version_noticia}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Aprobar y publicar como Supervisor",
+      "item": [
+        {
+          "name": "Aprobar con publicación inmediata",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/supervision/noticias/{{id_noticia}}/aprobar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_version_noticia\": \"{{id_version_noticia}}\",\n  \"modalidad_autorizada\": \"inmediata\",\n  \"retiro_autorizado_en\": null,\n  \"destacar\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Publicada y cerrada', function () { const n = pm.response.json(); pm.expect(n.estado_publicacion).to.eql('publicada'); pm.expect(n.versiones[0].estado_trabajo).to.eql('cerrada'); pm.expect(n.id_version_publica).to.eql(pm.collectionVariables.get('id_version_noticia')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar historial final",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/supervision/noticias/{{id_noticia}}/historial?pagina=1&limite=100"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar bloqueo de edición del Editor",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Este cambio debe rechazarse\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar permiso: Editor no puede aprobar",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/supervision/noticias/{{id_noticia}}/aprobar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_version_noticia\": \"{{id_version_noticia}}\",\n  \"modalidad_autorizada\": \"inmediata\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

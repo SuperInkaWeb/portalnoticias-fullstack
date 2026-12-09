@@ -1,0 +1,136 @@
+{
+  "info": {
+    "name": "Portal de noticias - Día 16 API pública",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Solo lectura, sin cookies ni inicio de sesión. No crea, publica ni modifica datos. La publicación se autoriza desde el perfil Supervisor utilizando las acciones del día 15. Completar slug_publico con una noticia ya aprobada, publicada y vigente; id_seccion permite revisar su listado. Si no hay publicaciones, la primera petición debe devolver total=0 y elementos=[]. Las rutas privadas y las noticias ocultas nunca deben usarse como sustituto del detalle público. Las fechas se reciben como ISO UTC; el futuro frontend las presentará en hora de Ecuador. Esta entrega no ejecuta programaciones ni retiros por reloj."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "slug_publico",
+      "value": ""
+    },
+    {
+      "key": "id_seccion",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Listado público sin sesión",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/publico/noticias?pagina=1&limite=10"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Página pública', function () { const p = pm.response.json(); pm.expect(p.elementos).to.be.an('array'); pm.expect(p.limite).to.eql(10); });",
+              "pm.test('Sin caché de publicaciones vencidas', function () { pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Detalle publicado por slug",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/publico/noticias/{{slug_publico}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Sin información de cuentas o revisiones', function () { const n = pm.response.json(); ['versiones', 'revisiones', 'observaciones', 'id_usuario_editor', 'correo', 'id_version_publica'].forEach(function (k) { pm.expect(n).not.to.have.property(k); }); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Filtrar por sección",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/publico/noticias?id_seccion={{id_seccion}}&pagina=1&limite=10"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Noticia inexistente no revela contenido",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/publico/noticias/ejemplo-inexistente-dia16"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404', function () { pm.response.to.have.status(404); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Parámetro inválido",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/publico/noticias?limite=0"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

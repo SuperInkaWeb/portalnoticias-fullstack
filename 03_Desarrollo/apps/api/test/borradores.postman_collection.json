@@ -1,0 +1,1682 @@
+{
+  "info": {
+    "name": "Portal de Noticias - Borradores día 10",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Pruebas del día 10. Importar junto a la colección de catálogos. Configurar las cookies por rol en variables locales. Ejecutar por carpetas. 01 crea UN borrador y consume uno de los cinco cupos del Editor. Revisar el total en la solicitud 02 antes de continuar. Cada nueva ejecución de la creación agrega otro tema y reemplaza el identificador utilizado por la colección. El tema de prueba permanece guardado. Si ya hay cinco, la creación devuelve 409 y hay que detener el flujo de creación. 02 usa el tema creado por 01 y comprueba rechazos y atomicidad. 03 y 04 utilizan las cookies de Supervisor y Superadmin. 05 omite cookies. 06 requiere el UUID de una firma editorial activa existente. 07 requiere una segunda cuenta interna Editor distinta de la propietaria. Las carpetas opcionales se ejecutan únicamente cuando se configuran sus variables. GET no envía cuerpo. La cookie debe incluir nombre y valor, por ejemplo appSession=..., y todas las partes si está dividida. Las cookies automáticas están deshabilitadas y las cookies exportadas están vacías."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "cookie_editor",
+      "value": ""
+    },
+    {
+      "key": "cookie_supervisor",
+      "value": ""
+    },
+    {
+      "key": "cookie_superadmin",
+      "value": ""
+    },
+    {
+      "key": "cookie_otro_editor",
+      "value": ""
+    },
+    {
+      "key": "id_firma_editorial",
+      "value": ""
+    },
+    {
+      "key": "id_noticia_borrador",
+      "value": ""
+    },
+    {
+      "key": "id_version_borrador",
+      "value": ""
+    },
+    {
+      "key": "id_seccion_borrador",
+      "value": ""
+    },
+    {
+      "key": "id_categoria_borrador",
+      "value": ""
+    },
+    {
+      "key": "sufijo_borrador",
+      "value": ""
+    },
+    {
+      "key": "total_antes",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Editor - crear y guardar - ejecutar en orden",
+      "item": [
+        {
+          "name": "01 - Confirmar sesión de Editor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/sesion"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Rol Editor\", () => { if (!(pm.response.json().autenticado === true && pm.response.json().rol === \"editor\")) throw new Error(\"Rol Editor\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "02 - Consultar borradores antes de crear",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores?pagina=1&limite=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) pm.collectionVariables.set(\"total_antes\", String(pm.response.json().total));",
+                  "pm.test(\"Hay espacio para crear un borrador\", () => { if (!(pm.response.json().total < 5)) throw new Error(\"Hay espacio para crear un borrador\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "03 - Crear borrador de prueba",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Prueba Postman {{sufijo_borrador}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"sufijo_borrador\", Date.now().toString() + \"-\" + Math.random().toString(36).slice(2));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) { const noticia = pm.response.json(); pm.collectionVariables.set(\"id_noticia_borrador\", noticia.id_noticia); pm.collectionVariables.set(\"id_version_borrador\", noticia.versiones[0].id_version_noticia); }",
+                  "pm.test(\"Noticia sin publicar con primera versión Borrador\", () => { if (!(pm.response.json().estado_publicacion === \"sin_publicar\" && pm.response.json().versiones[0].estado_trabajo === \"borrador\" && pm.response.json().versiones[0].numero === 1)) throw new Error(\"Noticia sin publicar con primera versión Borrador\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "04 - Consultar categorías disponibles y capturar clasificación",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/catalogos/categorias?limite=100"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Hay una categoría disponible\", () => { if (!(Array.isArray(pm.response.json()) && pm.response.json().length > 0)) throw new Error(\"Hay una categoría disponible\"); });",
+                  "if (pm.response.code === 200 && pm.response.json().length > 0) { const categoria = pm.response.json()[0]; pm.collectionVariables.set(\"id_seccion_borrador\", categoria.id_seccion); pm.collectionVariables.set(\"id_categoria_borrador\", categoria.id_categoria); }"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "05 - Guardar campos del borrador",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Noticia editada {{sufijo_borrador}}\", \"antetitulo\": \"Contexto de prueba\", \"resumen_breve\": \"Resumen breve para comprobar el guardado desde Postman.\", \"fecha_hecho\": \"2026-11-18\", \"formato\": \"nota\", \"id_seccion\": \"{{id_seccion_borrador}}\", \"id_categoria\": \"{{id_categoria_borrador}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Misma versión de trabajo\", () => { if (!(pm.response.json().versiones[0].id_version_noticia === pm.collectionVariables.get(\"id_version_borrador\"))) throw new Error(\"Misma versión de trabajo\"); });",
+                  "pm.test(\"Clasificación guardada\", () => { if (!(pm.response.json().versiones[0].id_categoria === pm.collectionVariables.get(\"id_categoria_borrador\"))) throw new Error(\"Clasificación guardada\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "06 - Volver a consultar y comprobar persistencia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Título guardado\", () => { if (!(pm.response.json().versiones[0].titulo === \"Noticia editada \" + pm.collectionVariables.get(\"sufijo_borrador\"))) throw new Error(\"Título guardado\"); });",
+                  "pm.test(\"Resumen guardado\", () => { if (!(pm.response.json().versiones[0].resumen_breve === \"Resumen breve para comprobar el guardado desde Postman.\")) throw new Error(\"Resumen guardado\"); });",
+                  "pm.test(\"Fecha y formato guardados\", () => { if (!(pm.response.json().versiones[0].fecha_hecho === \"2026-11-18T00:00:00.000Z\" && pm.response.json().versiones[0].formato === \"nota\")) throw new Error(\"Fecha y formato guardados\"); });",
+                  "pm.test(\"Sigue en Borrador y sin publicar\", () => { if (!(pm.response.json().estado_publicacion === \"sin_publicar\" && pm.response.json().versiones[0].estado_trabajo === \"borrador\")) throw new Error(\"Sigue en Borrador y sin publicar\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "07 - Listar y comprobar que aparece el borrador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores?pagina=1&limite=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Borrador presente en el listado\", () => { if (!(pm.response.json().elementos.some(n => n.id_noticia === pm.collectionVariables.get(\"id_noticia_borrador\")))) throw new Error(\"Borrador presente en el listado\"); });",
+                  "pm.test(\"Se agregó un borrador\", () => { if (!(pm.response.json().total === Number(pm.collectionVariables.get(\"total_antes\")) + 1)) throw new Error(\"Se agregó un borrador\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "08 - Vaciar un campo opcional",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"antetitulo\": null}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Antetítulo vacío\", () => { if (!(pm.response.json().versiones[0].antetitulo === null)) throw new Error(\"Antetítulo vacío\"); });",
+                  "pm.test(\"Título conservado al omitirlo\", () => { if (!(pm.response.json().versiones[0].titulo === \"Noticia editada \" + pm.collectionVariables.get(\"sufijo_borrador\"))) throw new Error(\"Título conservado al omitirlo\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Editor - validaciones - después de 01",
+      "item": [
+        {
+          "name": "Rechazar creación - Título ausente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar creación - Título vacío",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"   \"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar creación - Título demasiado largo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Título nulo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": null}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Resumen demasiado largo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"resumen_breve\": \"palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra palabra\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Fecha imposible",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"fecha_hecho\": \"2026-02-30\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Formato desconocido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"formato\": \"desconocido\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Categoría inexistente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_categoria\": \"00000000-0000-4000-8000-000000000000\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Categoría sin sección",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_seccion\": null}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Firma inexistente revierte cambio de título",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Este título debe rechazarse\", \"id_firmas_autoras\": [\"00000000-0000-4000-8000-000000000000\"]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Firmas duplicadas",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_firmas_autoras\": [\"00000000-0000-4000-8000-000000000000\", \"00000000-0000-4000-8000-000000000000\"]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Más de tres firmas",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_firmas_autoras\": [\"00000000-0000-4000-8000-000000000000\", \"00000000-0000-4000-8000-000000000001\", \"00000000-0000-4000-8000-000000000002\", \"00000000-0000-4000-8000-000000000003\"]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Cambio del propietario",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_usuario_editor\": \"00000000-0000-4000-8000-000000000000\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar edición - Cambio manual de estado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"estado_trabajo\": \"pendiente_aprobacion\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar consulta pagina=0",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores?pagina=0"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar consulta limite=101",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores?limite=101"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar consulta extra=1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores?extra=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar identificador inválido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/incorrecto"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar noticia inexistente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/00000000-0000-4000-8000-000000000000"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Comprobar que los rechazos conservaron el título",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Operaciones inválidas sin cambios parciales\", () => { if (!(pm.response.json().versiones[0].titulo === \"Noticia editada \" + pm.collectionVariables.get(\"sufijo_borrador\"))) throw new Error(\"Operaciones inválidas sin cambios parciales\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Supervisor - accesos denegados",
+      "item": [
+        {
+          "name": "Crear borrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento rechazado\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Listar borradores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Consultar noticia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Editar borrador",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_supervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento rechazado\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Superadmin - accesos denegados",
+      "item": [
+        {
+          "name": "Crear borrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_superadmin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento rechazado\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Listar borradores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_superadmin}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Consultar noticia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_superadmin}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Editar borrador",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_superadmin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento rechazado\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Sin sesión - accesos denegados",
+      "item": [
+        {
+          "name": "Crear borrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento rechazado\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Listar borradores",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/noticias/borradores"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Consultar noticia",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Editar borrador",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento rechazado\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Opcional - firma existente",
+      "item": [
+        {
+          "name": "Asignar firma existente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_firmas_autoras\": [\"{{id_firma_editorial}}\"]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Una firma en primera posición\", () => { if (!(pm.response.json().versiones[0].autores.length === 1 && pm.response.json().versiones[0].autores[0].posicion === 1)) throw new Error(\"Una firma en primera posición\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Consultar firma conservada en la versión",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Identificador de la firma\", () => { if (!(pm.response.json().versiones[0].autores[0].id_firma_editorial === pm.collectionVariables.get(\"id_firma_editorial\"))) throw new Error(\"Identificador de la firma\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Retirar firma de la versión de prueba",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"id_firmas_autoras\": []}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Arreglo de autores vacío\", () => { if (!(pm.response.json().versiones[0].autores.length === 0)) throw new Error(\"Arreglo de autores vacío\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Opcional - otro Editor y tema ajeno",
+      "item": [
+        {
+          "name": "Confirmar sesión de otro Editor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_otro_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/sesion"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Rol Editor\", () => { if (!(pm.response.json().rol === \"editor\")) throw new Error(\"Rol Editor\"); });"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar consulta del tema ajeno",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_otro_editor}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rechazar modificación del tema ajeno",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_otro_editor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_noticia_borrador}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titulo\": \"Intento ajeno\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    }
+  ]
+}

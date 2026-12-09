@@ -1,0 +1,512 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generado/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// La migración inicial complementa este esquema con los CHECK, índices
+// parciales y exclusiones que exige el diccionario de datos.
+
+model Rol {
+  id_rol      String  @id @default(uuid()) @db.Uuid
+  codigo      String  @unique
+  nombre_rol  String
+  descripcion String?
+
+  asignaciones RolPermiso[] @relation("RolPermisoRol")
+  usuarios     Usuario[]    @relation("UsuarioRol")
+
+  @@map("rol")
+}
+
+model Permiso {
+  id_permiso  String  @id @default(uuid()) @db.Uuid
+  codigo      String  @unique
+  descripcion String
+  activo      Boolean @default(true)
+
+  asignaciones RolPermiso[] @relation("RolPermisoPermiso")
+
+  @@map("permiso")
+}
+
+model RolPermiso {
+  id_rol     String @db.Uuid
+  id_permiso String @db.Uuid
+
+  rol     Rol     @relation("RolPermisoRol", fields: [id_rol], references: [id_rol], onDelete: Restrict, onUpdate: Restrict)
+  permiso Permiso @relation("RolPermisoPermiso", fields: [id_permiso], references: [id_permiso], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([id_rol, id_permiso])
+  @@index([id_permiso])
+  @@map("rol_permiso")
+}
+
+model Usuario {
+  id_usuario     String   @id @default(uuid()) @db.Uuid
+  id_rol         String   @db.Uuid
+  nombre_usuario String
+  correo         String?  @unique
+  activo         Boolean
+  creado_en      DateTime @default(now()) @db.Timestamptz(3)
+  actualizado_en DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  rol                          Rol                       @relation("UsuarioRol", fields: [id_rol], references: [id_rol], onDelete: Restrict, onUpdate: Restrict)
+  sesiones                     SesionUsuario[]           @relation("SesionUsuarioUsuario")
+  noticias                     Noticia[]                 @relation("NoticiaEditor")
+  recursos_registrados         RecursoMultimedia[]       @relation("RecursoMultimediaRegistrador")
+  revisiones                   RevisionEditorial[]       @relation("RevisionEditorialSupervisor")
+  solicitudes_enviadas         SolicitudEditorial[]      @relation("SolicitudEditorialSolicitante")
+  solicitudes_resueltas        SolicitudEditorial[]      @relation("SolicitudEditorialSupervisor")
+  programaciones_autorizadas   ProgramacionPublicacion[] @relation("ProgramacionPublicacionSupervisor")
+  eventos                      EventoHistorial[]         @relation("EventoHistorialActor")
+  notificaciones               Notificacion[]            @relation("NotificacionDestinatario")
+  configuraciones_actualizadas ConfiguracionPortal[]     @relation("ConfiguracionPortalActualizador")
+  enlaces_actualizados         EnlaceSocial[]            @relation("EnlaceSocialActualizador")
+  destacados_confirmados       NoticiaDestacada[]        @relation("NoticiaDestacadaSupervisor")
+  banners_actualizados         BannerPublicitario[]      @relation("BannerPublicitarioActualizador")
+  invitacion                   InvitacionUsuario?        @relation("InvitacionDestinatario")
+  invitaciones_emitidas        InvitacionUsuario[]       @relation("InvitacionAdministrador")
+  identidades                  IdentidadAcceso[]         @relation("IdentidadAccesoUsuario")
+
+  @@index([id_rol])
+  @@map("usuario")
+}
+
+model InvitacionUsuario {
+  id_invitacion_usuario String    @id @default(uuid()) @db.Uuid
+  id_usuario            String    @unique @db.Uuid
+  id_usuario_admin      String    @db.Uuid
+  estado                String    @default("pendiente")
+  intentos              Int       @default(0)
+  id_operacion          String?   @db.Uuid
+  procesando_hasta      DateTime? @db.Timestamptz(3)
+  enviada_en            DateTime? @db.Timestamptz(3)
+  vence_en              DateTime? @db.Timestamptz(3)
+  activada_en           DateTime? @db.Timestamptz(3)
+  ultimo_error          String?
+  creada_en             DateTime  @default(now()) @db.Timestamptz(3)
+  actualizada_en        DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  usuario       Usuario @relation("InvitacionDestinatario", fields: [id_usuario], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  administrador Usuario @relation("InvitacionAdministrador", fields: [id_usuario_admin], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("invitacion_usuario")
+}
+
+model IdentidadAcceso {
+  id_identidad_acceso String   @id @default(uuid()) @db.Uuid
+  id_usuario          String   @db.Uuid
+  emisor              String
+  sujeto              String
+  conexion            String
+  activa              Boolean  @default(true)
+  vinculada_en        DateTime @default(now()) @db.Timestamptz(3)
+
+  usuario  Usuario         @relation("IdentidadAccesoUsuario", fields: [id_usuario], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  sesiones SesionUsuario[] @relation("SesionUsuarioIdentidad")
+
+  @@unique([emisor, sujeto])
+  @@unique([id_usuario, id_identidad_acceso])
+  @@index([id_usuario])
+  @@map("identidad_acceso")
+}
+
+model SesionUsuario {
+  id_sesion_usuario   String    @id @default(uuid()) @db.Uuid
+  id_usuario          String    @db.Uuid
+  id_identidad_acceso String    @db.Uuid
+  token_hash          String    @unique
+  iniciada_en         DateTime  @default(now()) @db.Timestamptz(3)
+  ultima_actividad_en DateTime  @db.Timestamptz(3)
+  vence_en            DateTime  @db.Timestamptz(3)
+  revocada_en         DateTime? @db.Timestamptz(3)
+  motivo_revocacion   String?
+
+  usuario   Usuario         @relation("SesionUsuarioUsuario", fields: [id_usuario], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  identidad IdentidadAcceso @relation("SesionUsuarioIdentidad", fields: [id_usuario, id_identidad_acceso], references: [id_usuario, id_identidad_acceso], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("sesion_usuario")
+}
+
+model Noticia {
+  id_noticia           String    @id @default(uuid()) @db.Uuid
+  id_usuario_editor    String    @db.Uuid
+  slug                 String    @unique
+  estado_publicacion   String    @default("sin_publicar")
+  enviada_papelera_en  DateTime? @db.Timestamptz(3)
+  id_version_publica   String?   @db.Uuid
+  publicada_en         DateTime? @db.Timestamptz(3)
+  retiro_programado_en DateTime? @db.Timestamptz(3)
+  creada_en            DateTime  @default(now()) @db.Timestamptz(3)
+  actualizada_en       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  editor          Usuario                   @relation("NoticiaEditor", fields: [id_usuario_editor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  version_publica VersionNoticia?           @relation("NoticiaVersionPublica", fields: [id_noticia, id_version_publica], references: [id_noticia, id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  versiones       VersionNoticia[]          @relation("VersionNoticiaNoticia")
+  solicitudes     SolicitudEditorial[]      @relation("SolicitudEditorialNoticia")
+  programaciones  ProgramacionPublicacion[] @relation("ProgramacionPublicacionNoticia")
+  eventos         EventoHistorial[]         @relation("EventoHistorialNoticia")
+  notificaciones  Notificacion[]            @relation("NotificacionNoticia")
+  destacados      NoticiaDestacada[]        @relation("NoticiaDestacadaNoticia")
+  redirecciones   RedireccionNoticia[]      @relation("RedireccionNoticiaNoticia")
+
+  @@index([id_usuario_editor, enviada_papelera_en, actualizada_en])
+  @@map("noticia")
+}
+
+model VersionNoticia {
+  id_version_noticia         String    @id @default(uuid()) @db.Uuid
+  id_noticia                 String    @db.Uuid
+  numero                     Int
+  titulo                     String    @db.VarChar(140)
+  antetitulo                 String?
+  resumen_breve              String?   @db.Text
+  cuerpo_html                String?
+  formato                    String?
+  id_seccion                 String?   @db.Uuid
+  id_categoria               String?   @db.Uuid
+  fecha_hecho                DateTime? @db.Date
+  fuentes                    String?
+  estado_trabajo             String    @default("borrador")
+  modalidad_propuesta        String?
+  publicacion_propuesta_en   DateTime? @db.Timestamptz(3)
+  retiro_propuesto_en        DateTime? @db.Timestamptz(3)
+  destacado_propuesto        Boolean   @default(false)
+  mostrar_portada_en_tarjeta Boolean   @default(true)
+  creada_en                  DateTime  @default(now()) @db.Timestamptz(3)
+  actualizada_en             DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  enviada_en                 DateTime? @db.Timestamptz(3)
+
+  noticia              Noticia                   @relation("VersionNoticiaNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+  seccion              Seccion?                  @relation("VersionNoticiaSeccion", fields: [id_seccion], references: [id_seccion], onDelete: Restrict, onUpdate: Restrict)
+  categoria            Categoria?                @relation("VersionNoticiaCategoria", fields: [id_categoria, id_seccion], references: [id_categoria, id_seccion], onDelete: Restrict, onUpdate: Restrict)
+  selecciones_publicas Noticia[]                 @relation("NoticiaVersionPublica")
+  etiquetas            VersionEtiqueta[]         @relation("VersionEtiquetaVersion")
+  usos_multimedia      UsoRecursoVersion[]       @relation("UsoRecursoVersionVersion")
+  autores              VersionAutor[]            @relation("VersionAutorVersion")
+  revisiones           RevisionEditorial[]       @relation("RevisionEditorialVersion")
+  solicitudes          SolicitudEditorial[]      @relation("SolicitudEditorialVersion")
+  programaciones       ProgramacionPublicacion[] @relation("ProgramacionPublicacionVersion")
+  eventos              EventoHistorial[]         @relation("EventoHistorialVersion")
+
+  @@unique([id_noticia, numero])
+  @@unique([id_noticia, id_version_noticia])
+  @@map("version_noticia")
+}
+
+model Seccion {
+  id_seccion     String  @id @default(uuid()) @db.Uuid
+  nombre_seccion String  @unique
+  orden          Int
+  activo         Boolean @default(true)
+
+  versiones  VersionNoticia[] @relation("VersionNoticiaSeccion")
+  categorias Categoria[]      @relation("CategoriaSeccion")
+
+  @@map("seccion")
+}
+
+model Categoria {
+  id_categoria     String  @id @default(uuid()) @db.Uuid
+  id_seccion       String  @db.Uuid
+  nombre_categoria String
+  orden            Int
+  activo           Boolean @default(true)
+
+  seccion   Seccion          @relation("CategoriaSeccion", fields: [id_seccion], references: [id_seccion], onDelete: Restrict, onUpdate: Restrict)
+  versiones VersionNoticia[] @relation("VersionNoticiaCategoria")
+
+  @@unique([id_seccion, nombre_categoria])
+  @@unique([id_categoria, id_seccion])
+  @@map("categoria")
+}
+
+model Etiqueta {
+  id_etiqueta                 String  @id @default(uuid()) @db.Uuid
+  nombre_etiqueta             String
+  nombre_normalizado_etiqueta String  @unique
+  activo                      Boolean @default(true)
+
+  versiones VersionEtiqueta[] @relation("VersionEtiquetaEtiqueta")
+
+  @@map("etiqueta")
+}
+
+model VersionEtiqueta {
+  id_version_noticia String @db.Uuid
+  id_etiqueta        String @db.Uuid
+
+  version  VersionNoticia @relation("VersionEtiquetaVersion", fields: [id_version_noticia], references: [id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  etiqueta Etiqueta       @relation("VersionEtiquetaEtiqueta", fields: [id_etiqueta], references: [id_etiqueta], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([id_version_noticia, id_etiqueta])
+  @@index([id_etiqueta])
+  @@map("version_etiqueta")
+}
+
+model RecursoMultimedia {
+  id_recurso_multimedia  String   @id @default(uuid()) @db.Uuid
+  id_usuario_registrador String   @db.Uuid
+  tipo                   String
+  proveedor              String
+  espacio_proveedor      String
+  identificador_externo  String
+  ubicacion              String?
+  formato                String?
+  tamano_bytes           Int?
+  ancho_px               Int?
+  alto_px                Int?
+  credito_origen         String?
+  creado_en              DateTime @default(now()) @db.Timestamptz(3)
+  activo                 Boolean  @default(true)
+
+  registrador      Usuario             @relation("RecursoMultimediaRegistrador", fields: [id_usuario_registrador], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  usos             UsoRecursoVersion[] @relation("UsoRecursoVersionRecurso")
+  firmas           FirmaEditorial[]    @relation("FirmaEditorialFoto")
+  creditos_autoria VersionAutor[]      @relation("VersionAutorFoto")
+
+  @@unique([proveedor, espacio_proveedor, identificador_externo])
+  @@map("recurso_multimedia")
+}
+
+model UsoRecursoVersion {
+  id_uso_recurso_version String  @id @default(uuid()) @db.Uuid
+  id_version_noticia     String  @db.Uuid
+  id_recurso_multimedia  String  @db.Uuid
+  funcion                String
+  orden                  Int?
+  texto_alternativo      String?
+  credito                String?
+  pie                    String?
+
+  version VersionNoticia    @relation("UsoRecursoVersionVersion", fields: [id_version_noticia], references: [id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  recurso RecursoMultimedia @relation("UsoRecursoVersionRecurso", fields: [id_recurso_multimedia], references: [id_recurso_multimedia], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([id_recurso_multimedia])
+  @@map("uso_recurso_version")
+}
+
+model FirmaEditorial {
+  id_firma_editorial   String  @id @default(uuid()) @db.Uuid
+  nombre_publico_firma String
+  biografia            String?
+  id_recurso_foto      String? @db.Uuid
+  activo               Boolean @default(true)
+
+  foto      RecursoMultimedia? @relation("FirmaEditorialFoto", fields: [id_recurso_foto], references: [id_recurso_multimedia], onDelete: Restrict, onUpdate: Restrict)
+  versiones VersionAutor[]     @relation("VersionAutorFirma")
+
+  @@map("firma_editorial")
+}
+
+model VersionAutor {
+  id_version_noticia   String  @db.Uuid
+  id_firma_editorial   String  @db.Uuid
+  posicion             Int     @db.SmallInt
+  nombre_publico_autor String
+  biografia            String?
+  id_recurso_foto      String? @db.Uuid
+
+  version VersionNoticia     @relation("VersionAutorVersion", fields: [id_version_noticia], references: [id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  firma   FirmaEditorial     @relation("VersionAutorFirma", fields: [id_firma_editorial], references: [id_firma_editorial], onDelete: Restrict, onUpdate: Restrict)
+  foto    RecursoMultimedia? @relation("VersionAutorFoto", fields: [id_recurso_foto], references: [id_recurso_multimedia], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([id_version_noticia, id_firma_editorial])
+  @@unique([id_version_noticia, posicion])
+  @@index([id_firma_editorial, id_version_noticia])
+  @@map("version_autor")
+}
+
+model RevisionEditorial {
+  id_revision_editorial     String    @id @default(uuid()) @db.Uuid
+  id_version_noticia        String    @db.Uuid
+  id_usuario_supervisor     String    @db.Uuid
+  decision                  String
+  observaciones             String?
+  decidida_en               DateTime  @default(now()) @db.Timestamptz(3)
+  modalidad_autorizada      String?
+  publicacion_autorizada_en DateTime? @db.Timestamptz(3)
+  retiro_autorizado_en      DateTime? @db.Timestamptz(3)
+  contenido_evaluado        Json      @db.JsonB
+
+  version        VersionNoticia            @relation("RevisionEditorialVersion", fields: [id_version_noticia], references: [id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  supervisor     Usuario                   @relation("RevisionEditorialSupervisor", fields: [id_usuario_supervisor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  programaciones ProgramacionPublicacion[] @relation("ProgramacionPublicacionRevision")
+  notificaciones Notificacion[]            @relation("NotificacionRevision")
+
+  @@unique([id_version_noticia, id_revision_editorial])
+  @@index([id_version_noticia, decidida_en])
+  @@map("revision_editorial")
+}
+
+model SolicitudEditorial {
+  id_solicitud_editorial   String    @id @default(uuid()) @db.Uuid
+  id_noticia               String    @db.Uuid
+  id_version_noticia       String?   @db.Uuid
+  id_usuario_solicitante   String    @db.Uuid
+  id_usuario_supervisor    String?   @db.Uuid
+  tipo                     String
+  motivo                   String
+  publicacion_propuesta_en DateTime? @db.Timestamptz(3)
+  retiro_propuesto_en      DateTime? @db.Timestamptz(3)
+  estado                   String    @default("pendiente")
+  solicitada_en            DateTime  @default(now()) @db.Timestamptz(3)
+  resolucion               String?
+  cerrada_en               DateTime? @db.Timestamptz(3)
+
+  noticia        Noticia         @relation("SolicitudEditorialNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+  version        VersionNoticia? @relation("SolicitudEditorialVersion", fields: [id_noticia, id_version_noticia], references: [id_noticia, id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  solicitante    Usuario         @relation("SolicitudEditorialSolicitante", fields: [id_usuario_solicitante], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  supervisor     Usuario?        @relation("SolicitudEditorialSupervisor", fields: [id_usuario_supervisor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  notificaciones Notificacion[]  @relation("NotificacionSolicitud")
+
+  @@index([estado, solicitada_en])
+  @@map("solicitud_editorial")
+}
+
+model ProgramacionPublicacion {
+  id_programacion_publicacion String    @id @default(uuid()) @db.Uuid
+  id_noticia                  String    @db.Uuid
+  id_version_noticia          String    @db.Uuid
+  id_revision_editorial       String    @db.Uuid
+  id_usuario_supervisor       String    @db.Uuid
+  publicacion_autorizada_en   DateTime  @db.Timestamptz(3)
+  retiro_autorizado_en        DateTime? @db.Timestamptz(3)
+  estado                      String    @default("pendiente")
+  autorizada_en               DateTime  @default(now()) @db.Timestamptz(3)
+  ejecutada_en                DateTime? @db.Timestamptz(3)
+  cerrada_en                  DateTime? @db.Timestamptz(3)
+
+  noticia    Noticia           @relation("ProgramacionPublicacionNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+  version    VersionNoticia    @relation("ProgramacionPublicacionVersion", fields: [id_noticia, id_version_noticia], references: [id_noticia, id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+  revision   RevisionEditorial @relation("ProgramacionPublicacionRevision", fields: [id_version_noticia, id_revision_editorial], references: [id_version_noticia, id_revision_editorial], onDelete: Restrict, onUpdate: Restrict)
+  supervisor Usuario           @relation("ProgramacionPublicacionSupervisor", fields: [id_usuario_supervisor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("programacion_publicacion")
+}
+
+model EventoHistorial {
+  id_evento_historial String   @id @default(uuid()) @db.Uuid
+  id_usuario_actor    String?  @db.Uuid
+  id_noticia          String?  @db.Uuid
+  id_version_noticia  String?  @db.Uuid
+  origen              String
+  accion              String
+  ocurrido_en         DateTime @default(now()) @db.Timestamptz(3)
+  motivo              String?
+  elemento_tipo       String?
+  id_elemento         String?
+  detalle             Json?    @db.JsonB
+
+  actor   Usuario?        @relation("EventoHistorialActor", fields: [id_usuario_actor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  noticia Noticia?        @relation("EventoHistorialNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+  version VersionNoticia? @relation("EventoHistorialVersion", fields: [id_version_noticia], references: [id_version_noticia], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([id_noticia, ocurrido_en])
+  @@index([id_usuario_actor, ocurrido_en])
+  @@map("evento_historial")
+}
+
+model Notificacion {
+  id_notificacion         String    @id @default(uuid()) @db.Uuid
+  id_usuario_destinatario String    @db.Uuid
+  id_noticia              String?   @db.Uuid
+  id_revision_editorial   String?   @db.Uuid
+  id_solicitud_editorial  String?   @db.Uuid
+  tipo                    String
+  mensaje                 String
+  creada_en               DateTime  @default(now()) @db.Timestamptz(3)
+  leida_en                DateTime? @db.Timestamptz(3)
+
+  destinatario Usuario             @relation("NotificacionDestinatario", fields: [id_usuario_destinatario], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  noticia      Noticia?            @relation("NotificacionNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+  revision     RevisionEditorial?  @relation("NotificacionRevision", fields: [id_revision_editorial], references: [id_revision_editorial], onDelete: Restrict, onUpdate: Restrict)
+  solicitud    SolicitudEditorial? @relation("NotificacionSolicitud", fields: [id_solicitud_editorial], references: [id_solicitud_editorial], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([id_usuario_destinatario, creada_en])
+  @@map("notificacion")
+}
+
+model ConfiguracionPortal {
+  id_configuracion_portal Int      @id @db.SmallInt
+  nombre_portal           String
+  lema                    String?
+  zona_horaria            String   @default("America/Guayaquil")
+  id_usuario_actualizador String   @db.Uuid
+  actualizada_en          DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  actualizador     Usuario        @relation("ConfiguracionPortalActualizador", fields: [id_usuario_actualizador], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  enlaces_sociales EnlaceSocial[] @relation("EnlaceSocialConfiguracion")
+
+  @@map("configuracion_portal")
+}
+
+model EnlaceSocial {
+  id_enlace_social        String   @id @default(uuid()) @db.Uuid
+  id_configuracion_portal Int      @db.SmallInt
+  id_usuario_actualizador String   @db.Uuid
+  titulo                  String
+  url                     String
+  icono                   String
+  orden                   Int
+  activo                  Boolean  @default(true)
+  actualizado_en          DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  configuracion ConfiguracionPortal @relation("EnlaceSocialConfiguracion", fields: [id_configuracion_portal], references: [id_configuracion_portal], onDelete: Restrict, onUpdate: Restrict)
+  actualizador  Usuario             @relation("EnlaceSocialActualizador", fields: [id_usuario_actualizador], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([id_configuracion_portal, activo, orden])
+  @@map("enlace_social")
+}
+
+model NoticiaDestacada {
+  id_noticia_destacada  String    @id @default(uuid()) @db.Uuid
+  id_noticia            String    @db.Uuid
+  id_usuario_supervisor String    @db.Uuid
+  posicion              Int
+  activo                Boolean   @default(true)
+  confirmada_en         DateTime  @default(now()) @db.Timestamptz(3)
+  finalizada_en         DateTime? @db.Timestamptz(3)
+
+  noticia    Noticia @relation("NoticiaDestacadaNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+  supervisor Usuario @relation("NoticiaDestacadaSupervisor", fields: [id_usuario_supervisor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("noticia_destacada")
+}
+
+model RedireccionNoticia {
+  id_redireccion_noticia String   @id @default(uuid()) @db.Uuid
+  slug_anterior          String   @unique
+  id_noticia             String   @db.Uuid
+  creada_en              DateTime @default(now()) @db.Timestamptz(3)
+
+  noticia Noticia @relation("RedireccionNoticiaNoticia", fields: [id_noticia], references: [id_noticia], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([id_noticia])
+  @@map("redireccion_noticia")
+}
+
+model BannerPublicitario {
+  id_banner_publicitario  String   @id @default(uuid()) @db.Uuid
+  id_usuario_actualizador String   @db.Uuid
+  nombre_banner           String
+  ubicacion               String
+  identificador_externo   String
+  formato                 String
+  tamano_bytes            Int
+  texto_alternativo       String
+  destino_url             String?
+  inicio_en               DateTime @db.Timestamptz(3)
+  fin_en                  DateTime @db.Timestamptz(3)
+  activo                  Boolean  @default(false)
+  actualizado_en          DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  actualizador Usuario @relation("BannerPublicitarioActualizador", fields: [id_usuario_actualizador], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("banner_publicitario")
+}

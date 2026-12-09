@@ -1,0 +1,864 @@
+{
+  "info": {
+    "name": "Portal de noticias - Día 13 formatos editoriales",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Ejemplos reales de borradores; quedan guardados al ejecutar la colección. Usar sesión de Editor. Tener cuatro plazas de borrador para crear los cuatro ejemplos, o ejecutar carpetas individualmente y utilizar un borrador propio existente omitiendo la creación. Completar cookie_sesion localmente, id_imagen_1 con una portada >=1200x675 y id_imagen_2 con otra imagen >=600x600 de la biblioteca, y credito_imagen. Ejecutar preparación y luego cada carpeta en orden. La validación de contenido no envía ni publica."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "cookie_sesion",
+      "value": ""
+    },
+    {
+      "key": "id_categoria",
+      "value": ""
+    },
+    {
+      "key": "id_seccion",
+      "value": ""
+    },
+    {
+      "key": "id_firma",
+      "value": ""
+    },
+    {
+      "key": "id_imagen_1",
+      "value": ""
+    },
+    {
+      "key": "id_imagen_2",
+      "value": ""
+    },
+    {
+      "key": "credito_imagen",
+      "value": ""
+    },
+    {
+      "key": "id_nota",
+      "value": ""
+    },
+    {
+      "key": "version_nota",
+      "value": ""
+    },
+    {
+      "key": "id_video",
+      "value": ""
+    },
+    {
+      "key": "version_video",
+      "value": ""
+    },
+    {
+      "key": "id_galeria",
+      "value": ""
+    },
+    {
+      "key": "version_galeria",
+      "value": ""
+    },
+    {
+      "key": "id_columna",
+      "value": ""
+    },
+    {
+      "key": "version_columna",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Preparación (sesión, firma y dos imágenes)",
+      "item": [
+        {
+          "name": "Sesión de Editor",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/sesion"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Elegir categoría y sección activas",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/catalogos/categorias?limite=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const categorias = pm.response.json();",
+                  "if (categorias.length) { pm.collectionVariables.set('id_categoria', categorias[0].id_categoria); pm.collectionVariables.set('id_seccion', categorias[0].id_seccion); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear firma de demostración",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/firmas",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre_publico_firma\": \"Firma de demostración día 13\",\n  \"biografia\": \"Firma de prueba, sin cuenta del panel.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) pm.collectionVariables.set('id_firma', pm.response.json().id_firma_editorial);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar biblioteca y completar los dos UUID de imágenes",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/multimedia/imagenes?limite=100"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nota",
+      "item": [
+        {
+          "name": "Crear borrador nota",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Ejemplo día 13: nota\",\n  \"formato\": \"nota\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "const n = pm.response.json();",
+                  "pm.collectionVariables.set('id_nota', n.id_noticia);",
+                  "pm.collectionVariables.set('version_nota', n.versiones[0].id_version_noticia);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar campos del formato",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_nota}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumen_breve\": \"Resumen del ejemplo de nota\",\n  \"id_seccion\": \"{{id_seccion}}\",\n  \"id_categoria\": \"{{id_categoria}}\",\n  \"id_firmas_autoras\": [\n    \"{{id_firma}}\"\n  ],\n  \"fuentes\": \"Referencia de la demostración\",\n  \"cuerpo_html\": \"<h2>Contexto</h2><p>Contenido de demostración del formato nota.</p>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar ejemplo persistido",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_nota}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar contenido sin enviarlo a revisión",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_nota}}/validacion-contenido"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Contenido válido', function () { const resultado = pm.response.json(); pm.expect(resultado.errores).to.eql([]); pm.expect(resultado.contenido_valido).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "video",
+      "item": [
+        {
+          "name": "Crear borrador video",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Ejemplo día 13: video\",\n  \"formato\": \"video\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "const n = pm.response.json();",
+                  "pm.collectionVariables.set('id_video', n.id_noticia);",
+                  "pm.collectionVariables.set('version_video', n.versiones[0].id_version_noticia);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar campos del formato",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_video}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumen_breve\": \"Resumen del ejemplo de video\",\n  \"id_seccion\": \"{{id_seccion}}\",\n  \"id_categoria\": \"{{id_categoria}}\",\n  \"id_firmas_autoras\": [\n    \"{{id_firma}}\"\n  ],\n  \"fuentes\": \"Referencia de la demostración\",\n  \"cuerpo_html\": null,\n  \"video_youtube_url\": \"https://youtu.be/M7lc1UVf-VE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Asociar portada y selección de imágenes",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_video}}/versiones/{{version_video}}/imagenes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imagenes\": [\n    {\n      \"id_recurso_multimedia\": \"{{id_imagen_1}}\",\n      \"funcion\": \"portada\",\n      \"texto_alternativo\": \"Descripción de la imagen de prueba\",\n      \"credito\": \"{{credito_imagen}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar ejemplo persistido",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_video}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar contenido sin enviarlo a revisión",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_video}}/validacion-contenido"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Contenido válido', function () { const resultado = pm.response.json(); pm.expect(resultado.errores).to.eql([]); pm.expect(resultado.contenido_valido).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galeria",
+      "item": [
+        {
+          "name": "Crear borrador galeria",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Ejemplo día 13: galeria\",\n  \"formato\": \"galeria\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "const n = pm.response.json();",
+                  "pm.collectionVariables.set('id_galeria', n.id_noticia);",
+                  "pm.collectionVariables.set('version_galeria', n.versiones[0].id_version_noticia);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar campos del formato",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_galeria}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumen_breve\": \"Resumen del ejemplo de galeria\",\n  \"id_seccion\": \"{{id_seccion}}\",\n  \"id_categoria\": \"{{id_categoria}}\",\n  \"id_firmas_autoras\": [\n    \"{{id_firma}}\"\n  ],\n  \"fuentes\": \"Referencia de la demostración\",\n  \"cuerpo_html\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Asociar portada y selección de imágenes",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_galeria}}/versiones/{{version_galeria}}/imagenes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imagenes\": [\n    {\n      \"id_recurso_multimedia\": \"{{id_imagen_1}}\",\n      \"funcion\": \"portada\",\n      \"texto_alternativo\": \"Descripción de la imagen de prueba\",\n      \"credito\": \"{{credito_imagen}}\"\n    },\n    {\n      \"id_recurso_multimedia\": \"{{id_imagen_1}}\",\n      \"funcion\": \"galeria\",\n      \"texto_alternativo\": \"Descripción de la imagen de prueba\",\n      \"credito\": \"{{credito_imagen}}\",\n      \"orden\": 1\n    },\n    {\n      \"id_recurso_multimedia\": \"{{id_imagen_2}}\",\n      \"funcion\": \"galeria\",\n      \"texto_alternativo\": \"Descripción de la imagen de prueba\",\n      \"credito\": \"{{credito_imagen}}\",\n      \"orden\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar ejemplo persistido",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_galeria}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar contenido sin enviarlo a revisión",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_galeria}}/validacion-contenido"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Contenido válido', function () { const resultado = pm.response.json(); pm.expect(resultado.errores).to.eql([]); pm.expect(resultado.contenido_valido).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "columna",
+      "item": [
+        {
+          "name": "Crear borrador columna",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/borradores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Ejemplo día 13: columna\",\n  \"formato\": \"columna\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "const n = pm.response.json();",
+                  "pm.collectionVariables.set('id_columna', n.id_noticia);",
+                  "pm.collectionVariables.set('version_columna', n.versiones[0].id_version_noticia);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar campos del formato",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_columna}}/borrador",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumen_breve\": \"Resumen del ejemplo de columna\",\n  \"id_seccion\": \"{{id_seccion}}\",\n  \"id_categoria\": \"{{id_categoria}}\",\n  \"id_firmas_autoras\": [\n    \"{{id_firma}}\"\n  ],\n  \"fuentes\": \"Referencia de la demostración\",\n  \"cuerpo_html\": \"<h2>Contexto</h2><p>Contenido de demostración del formato columna.</p>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar ejemplo persistido",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_columna}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar contenido sin enviarlo a revisión",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie_sesion}}"
+              }
+            ],
+            "url": "{{base_url}}/api/noticias/{{id_columna}}/validacion-contenido"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Contenido válido', function () { const resultado = pm.response.json(); pm.expect(resultado.errores).to.eql([]); pm.expect(resultado.contenido_valido).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
