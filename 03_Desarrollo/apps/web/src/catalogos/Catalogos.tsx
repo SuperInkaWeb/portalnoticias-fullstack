@@ -1,3 +1,4 @@
+import { Ayuda } from "../editorial/Ayuda";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DialogoCatalogo } from "./DialogoCatalogo";
 import type { EdicionCatalogo } from "./DialogoCatalogo";
@@ -192,7 +193,28 @@ export function Catalogos({
       <div className="titulo-catalogos">
         <div>
           <span className="etiqueta">Administración</span>
-          <h1 id="titulo-catalogos">Catálogos</h1>
+          <div className="titulo-con-ayuda">
+            <h1 id="titulo-catalogos">Catálogos</h1>
+            <Ayuda nombre="Cómo gestionar los catálogos">
+              <p>
+                Como Superadministrador administras los catálogos disponibles para todos los equipos. Las secciones agrupan las noticias. Cada categoría pertenece a
+                una sección; las etiquetas permiten relacionar temas.
+              </p>
+              <p>
+                Los registros activos están disponibles para nuevas selecciones.
+                Desactivar evita nuevos usos y conserva las noticias existentes.
+              </p>
+              <p>
+                Para eliminar, primero desactiva el registro y confirma su
+                nombre. No se pueden eliminar registros utilizados por noticias
+                ni secciones con categorías.
+              </p>
+              <p>
+                La búsqueda y el filtro de estado se aplican al catálogo que
+                estás consultando. En Secciones y categorías puedes buscar por cualquiera de los dos nombres; en Etiquetas, por nombre de etiqueta.
+              </p>
+            </Ayuda>
+          </div>
           <p>
             Organiza las secciones, categorías y etiquetas que utiliza el equipo
             editorial.

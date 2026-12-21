@@ -7,9 +7,18 @@ import { randomBytes } from 'node:crypto';
 
 type PerfilAuth0 = {
   user_id: string;
+  email?: string;
+  blocked?: boolean;
+  logins_count?: number;
+  last_login?: string;
+  email_verified?: boolean;
   app_metadata?: { portal_usuario_id?: string };
   identities?: { connection: string }[];
 };
+
+// Solo se utiliza cuando la comprobación previa impide llegar al alta
+// externa. Un conflicto devuelto por POST /users no acredita este hecho.
+export class AltaIdentidadNoIniciada extends ConflictException {}
 
 @Injectable()
 export class Auth0AdministracionService {
@@ -63,7 +72,7 @@ export class Auth0AdministracionService {
     };
   }
 
-  private async solicitar(ruta: string, opciones: RequestInit) {
+  private async solicitar(ruta: string, opciones: RequestInit, admitirAusente = false) {
     const { emisor } = this.opciones();
     let r: Response;
     try {
@@ -77,6 +86,7 @@ export class Auth0AdministracionService {
         'No se pudo conectar con Auth0. Puedes reintentar desde Usuarios.',
       );
     }
+    if (admitirAusente && r.status === 404) return r;
     if (!r.ok) {
       // Interpretar solo categorías conocidas; nunca devolver el cuerpo del proveedor,
       // que puede contener correos, identificadores o detalles de las credenciales.
@@ -169,7 +179,7 @@ export class Auth0AdministracionService {
     }
   }
 
-  private async management(ruta: string, metodo = 'GET', datos?: unknown) {
+  private async management(ruta: string, metodo = 'GET', datos?: unknown, admitirAusente = false) {
     const token = await this.token();
     return this.solicitar('/api/v2/' + ruta, {
       method: metodo,
@@ -178,7 +188,15 @@ export class Auth0AdministracionService {
         'Content-Type': 'application/json',
       },
       body: datos === undefined ? undefined : JSON.stringify(datos),
-    });
+    }, admitirAusente);
+  }
+
+  private perteneceConexion(perfil: PerfilAuth0, conexion: string): boolean {
+    if (typeof perfil?.user_id !== 'string' || !perfil.user_id ||
+        !Array.isArray(perfil.identities) || !perfil.identities.length ||
+        perfil.identities.some(i => typeof i?.connection !== 'string' || !i.connection.trim()))
+      throw new ServiceUnavailableException('Auth0 no devolvió una identidad con conexión comprobable.');
+    return perfil.identities.some(i => i.connection === conexion);
   }
 
   async prepararIdentidad(id_usuario: string, correo: string, nombre: string) {
@@ -199,13 +217,16 @@ export class Auth0AdministracionService {
       throw new ServiceUnavailableException(
         'Auth0 no devolvió una lista válida de identidades.',
       );
-    const coincidentes = perfiles.filter((p) =>
-      p.identities?.some((i) => i.connection === cfg.conexion),
-    );
+    const coincidentes = perfiles.filter(p => {
+      if (typeof p?.email !== 'string' || p.email.toLowerCase() !== correo.toLowerCase())
+        throw new ServiceUnavailableException('Auth0 no pudo comprobar el correo de la identidad.');
+      return this.perteneceConexion(p, cfg.conexion);
+    });
     if (
-      coincidentes.some((p) => p.app_metadata?.portal_usuario_id !== id_usuario)
+      coincidentes.length > 1 || coincidentes.some(p =>
+        p.app_metadata?.portal_usuario_id !== id_usuario || p.identities!.length !== 1)
     )
-      throw new ConflictException(
+      throw new AltaIdentidadNoIniciada(
         'Ese correo ya tiene una cuenta de contraseña en Auth0. No se vinculará automáticamente.',
       );
     let perfil = coincidentes.find(
@@ -229,11 +250,208 @@ export class Auth0AdministracionService {
       throw new ServiceUnavailableException(
         'Auth0 no devolvió una identidad de contraseña válida.',
       );
+    if (perfil.blocked)
+      throw new ConflictException(
+        'La identidad anterior fue retirada. Utiliza un correo disponible y verificado.',
+      );
     return {
       emisor: cfg.emisor + '/',
       sujeto: perfil.user_id,
       conexion: cfg.conexion,
     };
+  }
+
+  async comprobarCorreoDisponible(correo: string) {
+    const exactos = (await (
+      await this.management(
+        'users-by-email?email=' + encodeURIComponent(correo),
+      )
+    ).json()) as PerfilAuth0[];
+    const busqueda = (await (
+      await this.management(
+        'users?search_engine=v3&per_page=100&q=' +
+          encodeURIComponent(`email:"${correo.replace(/["\\]/g, '\\$&')}"`),
+      )
+    ).json()) as PerfilAuth0[];
+    if (!Array.isArray(exactos) || !Array.isArray(busqueda))
+      throw new ServiceUnavailableException(
+        'Auth0 no pudo comprobar el correo.',
+      );
+    let ocupado = exactos.length > 0;
+    // El índice puede conservar perfiles eliminados o con un correo anterior.
+    for (const perfil of busqueda) {
+      if (ocupado) break;
+      if (perfil.email?.toLowerCase() !== correo.toLowerCase()) continue;
+      if (!perfil.user_id) throw new ServiceUnavailableException('Auth0 no devolvió una identidad comprobable.');
+      const actual = await this.management('users/' + encodeURIComponent(perfil.user_id), 'GET', undefined, true);
+      if (actual.status === 404) continue;
+      const vigente = (await actual.json()) as PerfilAuth0;
+      if (vigente.user_id !== perfil.user_id || typeof vigente.email !== 'string')
+        throw new ServiceUnavailableException('Auth0 no pudo comprobar el correo de la identidad.');
+      ocupado = vigente.email.toLowerCase() === correo.toLowerCase();
+    }
+    if (ocupado)
+      throw new ConflictException(
+        'El nuevo correo ya está registrado en Auth0. Revisa su titularidad antes de continuar.',
+      );
+  }
+
+  // La disponibilidad para alta y cambio de correo se limita a la conexión
+  // del portal. La eliminación externa conserva su comprobación del tenant.
+  async comprobarCorreoDisponibleEnConexion(correo: string) {
+    const { conexion } = this.opciones();
+    const normalizado = correo.toLowerCase();
+    const exactos: unknown = await (await this.management(
+      'users-by-email?email=' + encodeURIComponent(correo),
+    )).json();
+    const busqueda: unknown = await (await this.management(
+      'users?search_engine=v3&per_page=100&q=' +
+        encodeURIComponent(`email:"${correo.replace(/["\\]/g, '\\$&')}"`),
+    )).json();
+    if (!Array.isArray(exactos) || !Array.isArray(busqueda) || busqueda.length >= 100)
+      throw new ServiceUnavailableException('Auth0 no pudo comprobar todas las identidades del correo.');
+
+    const comprobar = (perfil: PerfilAuth0) => {
+      if (this.perteneceConexion(perfil, conexion))
+        throw new ConflictException('Ese correo ya está registrado en la conexión de contraseña del portal.');
+    };
+    const comprobados = new Set<string>();
+    for (const perfil of exactos as PerfilAuth0[]) {
+      if (typeof perfil?.email !== 'string' || perfil.email.toLowerCase() !== normalizado)
+        throw new ServiceUnavailableException('Auth0 no pudo comprobar el correo de la identidad.');
+      comprobar(perfil);
+      if (comprobados.has(perfil.user_id))
+        throw new ServiceUnavailableException('Auth0 devolvió identidades ambiguas para el correo.');
+      comprobados.add(perfil.user_id);
+    }
+    // La búsqueda indexada puede encontrar variantes de mayúsculas, pero
+    // sus resultados pueden estar desactualizados. Confirmarlos por ID.
+    for (const perfil of busqueda as PerfilAuth0[]) {
+      if (typeof perfil?.email !== 'string' || typeof perfil.user_id !== 'string' || !perfil.user_id)
+        throw new ServiceUnavailableException('Auth0 no devolvió una identidad comprobable.');
+      if (perfil.email.toLowerCase() !== normalizado || comprobados.has(perfil.user_id)) continue;
+      const actual = await this.management('users/' + encodeURIComponent(perfil.user_id), 'GET', undefined, true);
+      if (actual.status === 404) continue;
+      const vigente = (await actual.json()) as PerfilAuth0;
+      if (vigente?.user_id !== perfil.user_id || typeof vigente.email !== 'string')
+        throw new ServiceUnavailableException('Auth0 no pudo comprobar el correo de la identidad.');
+      if (vigente.email.toLowerCase() === normalizado) comprobar(vigente);
+      comprobados.add(perfil.user_id);
+    }
+  }
+
+  async eliminarIdentidadesInvitacion(idUsuario: string, correo: string, identidades: { emisor: string; sujeto: string; conexion: string }[]) {
+    const cfg = this.opciones();
+    if (identidades.some(i => i.emisor !== cfg.emisor + '/' || i.conexion !== cfg.conexion || !i.sujeto.startsWith('auth0|')))
+      throw new ConflictException('Existe una identidad de otra conexión que requiere revisión manual.');
+    const porCorreo = (await (await this.management('users-by-email?email=' + encodeURIComponent(correo))).json()) as PerfilAuth0[];
+    const porPropietario = (await (await this.management('users?search_engine=v3&per_page=100&q=' + encodeURIComponent(`app_metadata.portal_usuario_id:"${idUsuario}"`))).json()) as PerfilAuth0[];
+    if (!Array.isArray(porCorreo) || !Array.isArray(porPropietario) || porPropietario.length >= 100) throw new ServiceUnavailableException('No se pudo comprobar el conjunto completo de identidades.');
+    if (porCorreo.some(p => p.app_metadata?.portal_usuario_id !== idUsuario)) throw new ConflictException('El correo también pertenece a otra identidad de Auth0. No se ha eliminado ninguna.');
+    const sujetos = [...new Set([...identidades.map(i => i.sujeto), ...porCorreo.map(p => p.user_id), ...porPropietario.map(p => p.user_id)])];
+    const eliminables: string[] = [];
+    for (const sujeto of sujetos) {
+      if (!sujeto?.startsWith('auth0|')) throw new ConflictException('Se encontró una identidad que no pertenece a la conexión de contraseña.');
+      const ruta = 'users/' + encodeURIComponent(sujeto);
+      const respuesta = await this.management(ruta, 'GET', undefined, true);
+      if (respuesta.status === 404) continue;
+      const p = (await respuesta.json()) as PerfilAuth0;
+      const sinUso = p.logins_count === 0 || (p.logins_count === undefined && !p.last_login && p.email_verified === false);
+      if (p.user_id !== sujeto || p.app_metadata?.portal_usuario_id !== idUsuario || p.blocked !== true || !sinUso || p.last_login || p.identities?.length !== 1 || p.identities[0].connection !== cfg.conexion || Object.keys(p.app_metadata).some(k => k !== 'portal_usuario_id'))
+        throw new ConflictException('Auth0 conserva una identidad con uso previo, otros vínculos o bloqueo no comprobado. Requiere revisión manual.');
+      const roles = (await (await this.management(ruta + '/roles?per_page=100')).json()) as { id: string }[];
+      if (!Array.isArray(roles) || roles.some(r => r.id !== cfg.rol)) throw new ConflictException('La identidad tiene permisos ajenos al portal.');
+      const organizaciones: unknown = await (await this.management(ruta + '/organizations?page=0&per_page=1&include_totals=false')).json();
+      if (!Array.isArray(organizaciones))
+        throw new ServiceUnavailableException('Auth0 no pudo comprobar las organizaciones de la identidad.');
+      if (organizaciones.length)
+        throw new ConflictException('La identidad pertenece a una organización de Auth0 y requiere revisión manual.');
+      eliminables.push(ruta);
+    }
+    // Todas las identidades se comprueban antes de eliminar una sola.
+    for (const ruta of eliminables) await this.management(ruta, 'DELETE', undefined, true);
+    // Confirma la ausencia mediante lecturas consistentes por identificador y correo.
+    for (const ruta of eliminables) {
+      const comprobacion = await this.management(ruta, 'GET', undefined, true);
+      if (comprobacion.status !== 404)
+        throw new ServiceUnavailableException('Auth0 aún conserva una identidad de la invitación. Reintenta la eliminación.');
+    }
+    await this.comprobarCorreoDisponible(correo);
+  }
+
+  // Solo lecturas de Management API. Una cuenta ajena que use el correo no
+  // pertenece a la invitación y debe conservarse sin ninguna modificación.
+  async comprobarAprovisionamientoLocal(
+    idUsuario: string,
+    correo: string,
+    identidades: { emisor: string; sujeto: string; conexion: string }[],
+  ) {
+    const cfg = this.opciones();
+    if (identidades.some(i => i.emisor !== cfg.emisor + '/' ||
+        i.conexion !== cfg.conexion || !i.sujeto.startsWith('auth0|')))
+      throw new ConflictException('Existe una identidad local de otra conexión que requiere revisión manual.');
+
+    const porCorreo: unknown = await (await this.management(
+      'users-by-email?email=' + encodeURIComponent(correo),
+    )).json();
+    const porPropietario: unknown = await (await this.management(
+      'users?search_engine=v3&per_page=100&q=' + encodeURIComponent(`app_metadata.portal_usuario_id:"${idUsuario}"`),
+    )).json();
+    if (!Array.isArray(porCorreo) || !Array.isArray(porPropietario) || porPropietario.length >= 100)
+      throw new ServiceUnavailableException('No se pudo comprobar el aprovisionamiento en Auth0.');
+    const encontrados = [...porCorreo, ...porPropietario] as PerfilAuth0[];
+    if (encontrados.some(p => typeof p?.user_id !== 'string' || !p.user_id))
+      throw new ServiceUnavailableException('Auth0 devolvió una identidad no comprobable.');
+    const locales = new Set(identidades.map(i => i.sujeto));
+    const sujetos = new Set([...locales, ...encontrados.map(p => p.user_id)]);
+    let correoAjeno = false;
+    for (const sujeto of sujetos) {
+      const r = await this.management('users/' + encodeURIComponent(sujeto), 'GET', undefined, true);
+      if (r.status === 404) continue;
+      const p = (await r.json()) as PerfilAuth0;
+      if (p.user_id !== sujeto)
+        throw new ServiceUnavailableException('Auth0 devolvió una identidad no comprobable.');
+      if (p.app_metadata?.portal_usuario_id !== idUsuario) {
+        if (locales.has(sujeto))
+          throw new ConflictException('La identidad vinculada localmente pertenece a otra cuenta. Requiere revisión manual.');
+        if (p.email?.toLowerCase() === correo.toLowerCase()) correoAjeno = true;
+        continue;
+      }
+      if (!locales.has(sujeto) || p.blocked !== true ||
+          p.identities?.length !== 1 || p.identities[0].connection !== cfg.conexion ||
+          p.last_login || (p.logins_count !== 0 && !(p.logins_count === undefined && p.email_verified === false)))
+        throw new ConflictException('El aprovisionamiento externo de la invitación no está confirmado como retirado y sin uso previo. Requiere revisión manual.');
+    }
+    return { correoAjeno };
+  }
+
+  async retirarCorreo(idUsuario: string, correo: string) {
+    const cfg = this.opciones();
+    const perfiles = (await (
+      await this.management(
+        'users-by-email?email=' + encodeURIComponent(correo),
+      )
+    ).json()) as PerfilAuth0[];
+    if (!Array.isArray(perfiles))
+      throw new ServiceUnavailableException(
+        'Auth0 no pudo comprobar la identidad anterior.',
+      );
+    // Verificar el conjunto antes de bloquear una identidad, porque un
+    // perfil vinculado también podría dar acceso a otras aplicaciones.
+    const propias = perfiles.filter(perfil =>
+      perfil?.app_metadata?.portal_usuario_id === idUsuario &&
+      this.perteneceConexion(perfil, cfg.conexion));
+    if (propias.length > 1 || propias.some(p =>
+      !p.user_id.startsWith('auth0|') || p.identities!.length !== 1))
+      throw new ConflictException('La identidad anterior tiene otros vínculos o es ambigua. Requiere revisión manual.');
+    for (const perfil of propias) {
+      if (!perfil.blocked)
+        await this.management(
+          'users/' + encodeURIComponent(perfil.user_id),
+          'PATCH',
+          { blocked: true },
+        );
+    }
   }
 
   async autorizarEntrada(sujeto: string) {

@@ -19,14 +19,23 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
     prisma: PrismaService,
     servicio: PublicacionesService;
   const editor = randomUUID(),
-    supervisor = randomUUID();
+    supervisor = randomUUID(),
+    otroSupervisor = randomUUID(),
+    admin = randomUUID();
   const ahora = () => new Date();
   const hace = (minutos: number) => new Date(Date.now() - minutos * 60000);
   const api = () => request(app.getHttpServer());
   const consultarCuenta = jest.fn((_i: string, _s: string, token: string) => ({
-    id_usuario: token === 'supervisor' ? supervisor : editor,
+    id_usuario:
+      token === 'supervisor'
+        ? supervisor
+        : token === 'supervisor-ajeno'
+          ? otroSupervisor
+          : token === 'superadmin'
+            ? admin
+            : editor,
     nombre: 'Prueba día 17',
-    rol: token,
+    rol: token === 'supervisor-ajeno' ? 'supervisor' : token,
   }));
   async function crear(
     opciones: { futura?: boolean; vencida?: boolean; destacar?: boolean } = {},
@@ -103,6 +112,14 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
       data: { id_version_publica: null },
     });
     await prisma.eventoHistorial.deleteMany({ where: { noticia: propias } });
+    await prisma.notificacion.deleteMany({ where: { noticia: propias } });
+    await prisma.solicitudEditorial.deleteMany({ where: { noticia: propias } });
+    await prisma.versionAutor.deleteMany({
+      where: { version: { noticia: propias } },
+    });
+    await prisma.firmaEditorial.deleteMany({
+      where: { nombre_publico_firma: 'Firma de prueba ' + editor },
+    });
     await prisma.noticiaDestacada.deleteMany({ where: { noticia: propias } });
     await prisma.programacionPublicacion.deleteMany({
       where: { noticia: propias },
@@ -125,6 +142,8 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
     for (const [id, codigo] of [
       [editor, 'editor'],
       [supervisor, 'supervisor'],
+      [otroSupervisor, 'supervisor'],
+      [admin, 'superadmin'],
     ]) {
       const rol = await prisma.rol.findUniqueOrThrow({ where: { codigo } });
       await prisma.usuario.create({
@@ -136,6 +155,10 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
         },
       });
     }
+    await prisma.usuario.update({
+      where: { id_usuario: editor },
+      data: { id_supervisor: supervisor },
+    });
     app = modulo.createNestApplication();
     app.use((req: Request, _res: Response, next: NextFunction) => {
       const token = req.header('x-cuenta-prueba');
@@ -160,7 +183,9 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
     try {
       await limpiar();
       await prisma.usuario.deleteMany({
-        where: { id_usuario: { in: [editor, supervisor] } },
+        where: {
+          id_usuario: { in: [editor, supervisor, otroSupervisor, admin] },
+        },
       });
     } finally {
       await app?.close();
@@ -313,15 +338,20 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
       .expect(200);
     expect(JSON.stringify(historial.body)).toContain('noticia_despublicada');
   });
-  it.each(['editor', 'superadmin'])(
-    '%s no puede retirar noticias',
-    async (rol) => {
-      const t = await crear();
-      await servicio.ejecutarCiclo();
-      await retirar(t, rol).expect(403);
-      expect((await fila(t)).estado_publicacion).toBe('publicada');
-    },
-  );
+  it.each(['editor'])('%s no puede retirar noticias', async (rol) => {
+    const t = await crear();
+    await servicio.ejecutarCiclo();
+    await retirar(t, rol).expect(403);
+    expect((await fila(t)).estado_publicacion).toBe('publicada');
+  });
+  it('Superadmin global autorizado puede retirar una noticia de otro equipo', async () => {
+    const t = await crear();
+    await servicio.ejecutarCiclo();
+    await retirar(t, 'supervisor-ajeno').expect(404);
+    await retirar(t, 'superadmin').expect(200);
+    expect((await fila(t)).estado_publicacion).toBe('despublicada');
+  });
+
   it('exige sesión para retirar', async () => {
     await api()
       .post('/api/supervision/noticias/' + randomUUID() + '/despublicar')
@@ -458,9 +488,27 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
     const ocupada = await crear({ destacar: true });
     for (let i = 0; i < 51; i++) await crear();
     const r = await servicio.ejecutarCiclo();
-    expect(r.errores).toBe(1);
-    expect(r.publicadas).toBe(51);
-    expect((await fila(ocupada)).id_version_publica).toBeNull();
+    expect(r.errores).toBe(0);
+    expect(r.publicadas).toBe(52);
+    expect((await fila(ocupada)).id_version_publica).toBe(
+      ocupada.n.versiones[0].id_version_noticia,
+    );
+    expect(await eventos(ocupada, 'destacado_programado_omitido')).toBe(1);
+    expect(
+      await prisma.noticiaDestacada.count({
+        where: { id_noticia: ocupada.n.id_noticia, activo: true },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.notificacion.count({
+        where: {
+          id_noticia: ocupada.n.id_noticia,
+          tipo: 'destacado_programado_omitido',
+        },
+      }),
+    ).toBe(2);
+    await servicio.ejecutarCiclo();
+    expect(await eventos(ocupada, 'destacado_programado_omitido')).toBe(1);
   });
 
   it('la corrección programada sustituye el contenido conservando el inicio de publicación', async () => {
@@ -491,5 +539,245 @@ conPostgres('Día 17: publicación, caducidad y retiro', () => {
     expect((await fila(t)).id_version_publica).toBe(
       t.n.versiones[0].id_version_noticia,
     );
+  });
+  const solicitar = (
+    t: Tema,
+    tipo: string,
+    datos: object = {},
+    rol = 'editor',
+  ) =>
+    api()
+      .post('/api/noticias/' + t.n.id_noticia + '/solicitudes')
+      .set('x-cuenta-prueba', rol)
+      .send({ tipo, motivo: 'Motivo editorial de prueba', ...datos });
+  const resolverSolicitud = (
+    id: string,
+    rol = 'supervisor',
+    estado = 'aprobada',
+  ) =>
+    api()
+      .post('/api/solicitudes-editoriales/' + id + '/resolver')
+      .set('x-cuenta-prueba', rol)
+      .send({ estado, resolucion: 'Decisión de supervisión' });
+  async function completarNota(t: Tema) {
+    const categoria = await prisma.categoria.findFirstOrThrow({
+      where: { activo: true, seccion: { activo: true } },
+    });
+    await prisma.versionNoticia.update({
+      where: { id_version_noticia: t.p.id_version_noticia },
+      data: {
+        resumen_breve: 'Resumen de prueba',
+        id_seccion: categoria.id_seccion,
+        id_categoria: categoria.id_categoria,
+        autores: {
+          create: {
+            posicion: 1,
+            nombre_publico_autor: 'Autor de prueba',
+            firma: {
+              create: { nombre_publico_firma: 'Firma de prueba ' + editor },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  it('abre la corrección por solicitud y conserva título público hasta aprobación', async () => {
+    const t = await crear();
+    await completarNota(t);
+    await servicio.ejecutarCiclo();
+    const { body } = await solicitar(t, 'modificacion').expect(201);
+    expect((await fila(t)).id_version_publica).toBe(t.p.id_version_noticia);
+    await resolverSolicitud(body.id_solicitud_editorial).expect(201);
+    const original = await fila(t);
+    const v = await prisma.versionNoticia.findFirstOrThrow({
+      where: { id_noticia: t.n.id_noticia },
+      orderBy: { numero: 'desc' },
+    });
+    expect(v.estado_trabajo).toBe('borrador');
+    const ruta = '/api/noticias/' + t.n.id_noticia;
+    await api()
+      .patch(ruta + '/borrador')
+      .set('x-cuenta-prueba', 'editor')
+      .send({
+        titulo: 'Corrección aprobable',
+        modalidad_propuesta: 'inmediata',
+      })
+      .expect(200);
+    await api()
+      .post(ruta + '/enviar-revision')
+      .set('x-cuenta-prueba', 'editor')
+      .send({ id_version_noticia: v.id_version_noticia })
+      .expect(200);
+    const publica = '/api/publico/noticias/' + t.n.slug;
+    expect((await api().get(publica).expect(200)).body.titulo).toBe(
+      'Publicación de prueba',
+    );
+    await api()
+      .post('/api/supervision/noticias/' + t.n.id_noticia + '/aprobar')
+      .set('x-cuenta-prueba', 'supervisor')
+      .send({
+        id_version_noticia: v.id_version_noticia,
+        modalidad_autorizada: 'inmediata',
+      })
+      .expect(200);
+    expect((await api().get(publica).expect(200)).body.titulo).toBe(
+      'Corrección aprobable',
+    );
+    expect((await fila(t)).publicada_en).toEqual(original.publicada_en);
+  });
+
+  it.each(['suspension', 'cancelacion_programacion'])(
+    'aplica %s solo tras aprobar y conserva la versión revisada',
+    async (tipo) => {
+      const t = await crear({ futura: true });
+      const { body } = await solicitar(t, tipo).expect(201);
+      expect((await fila(t)).estado_publicacion).toBe('programada');
+      await resolverSolicitud(body.id_solicitud_editorial).expect(201);
+      expect((await fila(t)).estado_publicacion).toBe('sin_publicar');
+      expect(
+        await prisma.versionNoticia.count({
+          where: { id_noticia: t.n.id_noticia, estado_trabajo: 'borrador' },
+        }),
+      ).toBe(1);
+      expect(
+        (
+          await prisma.programacionPublicacion.findUniqueOrThrow({
+            where: {
+              id_programacion_publicacion: t.p.id_programacion_publicacion,
+            },
+          })
+        ).estado,
+      ).toBe(tipo === 'suspension' ? 'suspendida' : 'cancelada');
+      expect((await servicio.ejecutarCiclo(hace(-120))).publicadas).toBe(0);
+    },
+  );
+
+  it('mantiene el horario anterior hasta la decisión y reprograma según la fecha de Perú', async () => {
+    const t = await crear({ futura: true });
+    const fecha = '2030-01-02T01:30:00-05:00';
+    const { body } = await solicitar(t, 'cambio_horario', {
+      publicacion_propuesta_en: fecha,
+    }).expect(201);
+    expect(
+      await prisma.programacionPublicacion.count({
+        where: {
+          id_programacion_publicacion: t.p.id_programacion_publicacion,
+          estado: 'pendiente',
+        },
+      }),
+    ).toBe(1);
+    await resolverSolicitud(body.id_solicitud_editorial).expect(201);
+    const nueva = await prisma.programacionPublicacion.findFirstOrThrow({
+      where: { id_noticia: t.n.id_noticia, estado: 'pendiente' },
+    });
+    expect(nueva.publicacion_autorizada_en.toISOString()).toBe(
+      '2030-01-02T06:30:00.000Z',
+    );
+    expect(
+      (await servicio.ejecutarCiclo(new Date('2030-01-02T06:29:59.999Z')))
+        .publicadas,
+    ).toBe(0);
+    expect(
+      (await servicio.ejecutarCiclo(new Date('2030-01-02T06:30:00.000Z')))
+        .publicadas,
+    ).toBe(1);
+  });
+
+  it('protege alcance y aplica retiro y republicación solo tras la decisión autorizada', async () => {
+    const t = await crear();
+    await completarNota(t);
+    await servicio.ejecutarCiclo();
+    const publica = '/api/publico/noticias/' + t.n.slug;
+    await solicitar(t, 'retiro', {}, 'supervisor').expect(403);
+    const { body } = await solicitar(t, 'retiro').expect(201);
+    await solicitar(t, 'retiro').expect(409);
+    await resolverSolicitud(body.id_solicitud_editorial, 'editor').expect(403);
+    await resolverSolicitud(
+      body.id_solicitud_editorial,
+      'supervisor-ajeno',
+    ).expect(404);
+    const bandeja = await api()
+      .get('/api/solicitudes-editoriales')
+      .set('x-cuenta-prueba', 'supervisor-ajeno')
+      .expect(200);
+    expect(bandeja.body.elementos).toEqual([]);
+    await api().get(publica).expect(200);
+    await resolverSolicitud(body.id_solicitud_editorial, 'superadmin').expect(
+      201,
+    );
+    await resolverSolicitud(body.id_solicitud_editorial).expect(409);
+    await api().get(publica).expect(404);
+    const repub = await solicitar(t, 'republicacion').expect(201);
+    await api().get(publica).expect(404);
+    await resolverSolicitud(repub.body.id_solicitud_editorial).expect(201);
+    await api().get(publica).expect(200);
+    expect(await eventos(t, 'noticia_republicada')).toBe(1);
+    expect(
+      (
+        await api()
+          .get('/api/avisos-editoriales')
+          .set('x-cuenta-prueba', 'editor')
+          .expect(200)
+      ).body,
+    ).toHaveLength(2);
+  });
+
+  it('rechaza la solicitud sin cancelar la programación y la conserva en historial', async () => {
+    const t = await crear({ futura: true });
+    const { body } = await solicitar(t, 'cancelacion_programacion').expect(201);
+    await resolverSolicitud(
+      body.id_solicitud_editorial,
+      'supervisor',
+      'rechazada',
+    ).expect(201);
+    expect((await fila(t)).estado_publicacion).toBe('programada');
+    const historial = await api()
+      .get('/api/solicitudes-editoriales?estado=resueltas')
+      .set('x-cuenta-prueba', 'editor')
+      .expect(200);
+    expect(historial.body.elementos[0].estado).toBe('rechazada');
+  });
+  it('republicación programada se mantiene privada hasta el horario y caduca según la nueva vigencia', async () => {
+    const t = await crear();
+    await completarNota(t);
+    await servicio.ejecutarCiclo();
+    await retirar(t).expect(200);
+    const solicitud = await solicitar(t, 'republicacion', {
+      publicacion_propuesta_en: hace(-20).toISOString(),
+      retiro_propuesto_en: hace(-40).toISOString(),
+    }).expect(201);
+    const respuestas = await Promise.all([
+      resolverSolicitud(solicitud.body.id_solicitud_editorial),
+      resolverSolicitud(solicitud.body.id_solicitud_editorial),
+    ]);
+    expect(respuestas.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await fila(t)).estado_publicacion).toBe('programada');
+    await servicio.ejecutarCiclo(hace(-10));
+    expect((await fila(t)).estado_publicacion).toBe('programada');
+    await servicio.ejecutarCiclo(hace(-25));
+    expect((await fila(t)).estado_publicacion).toBe('publicada');
+    await servicio.ejecutarCiclo(hace(-45));
+    expect((await fila(t)).estado_publicacion).toBe('expirada');
+  });
+
+  it('cambiar el cierre de una nota vigente preserva la publicación hasta el nuevo límite', async () => {
+    const t = await crear();
+    await servicio.ejecutarCiclo();
+    const antes = await fila(t);
+    const corte = hace(-30);
+    const solicitud = await solicitar(t, 'cambio_horario', {
+      retiro_propuesto_en: corte.toISOString(),
+    }).expect(201);
+    expect((await fila(t)).retiro_programado_en).toBeNull();
+    await resolverSolicitud(solicitud.body.id_solicitud_editorial).expect(201);
+    const vigente = await fila(t);
+    expect(vigente.publicada_en).toEqual(antes.publicada_en);
+    expect(vigente.id_version_publica).toBe(antes.id_version_publica);
+    expect(vigente.retiro_programado_en).toEqual(corte);
+    expect(
+      (await servicio.retirarVencidas(new Date(corte.getTime() - 1))).retiradas,
+    ).toBe(0);
+    expect((await servicio.retirarVencidas(corte)).retiradas).toBe(1);
   });
 });

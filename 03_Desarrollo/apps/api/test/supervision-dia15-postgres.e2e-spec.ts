@@ -43,8 +43,8 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
     noticias: NoticiasService;
   const editor = randomUUID(),
     supervisor = randomUUID(),
-    segundo = randomUUID();
-  const usuarios = [editor, supervisor, segundo];
+    segundo = randomUUID(), admin = randomUUID();
+  const usuarios = [editor, supervisor, segundo, admin];
   const seccion = randomUUID(),
     categoria = randomUUID(),
     firma = randomUUID();
@@ -101,6 +101,7 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
   }
   async function limpiar() {
     const propias = { id_usuario_editor: editor };
+    await prisma.notificacion.deleteMany({ where: { id_usuario_destinatario: { in: usuarios } } });
     await prisma.noticia.updateMany({
       where: propias,
       data: { id_version_publica: null },
@@ -137,7 +138,7 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
               ? editor
               : token === 'segundo'
                 ? segundo
-                : supervisor,
+                : token === 'superadmin' ? admin : supervisor,
           nombre: 'Cuenta de prueba',
           rol: token === 'segundo' ? 'supervisor' : token,
         }),
@@ -150,7 +151,7 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
       data: usuarios.map((id_usuario, i) => ({
         id_usuario,
         id_rol: roles.find(
-          (r) => r.codigo === (i === 0 ? 'editor' : 'supervisor'),
+          (r) => r.codigo === (i === 0 ? 'editor' : i === 3 ? 'superadmin' : 'supervisor'),
         )!.id_rol,
         nombre_usuario: 'Prueba día 15 ' + i,
         activo: true,
@@ -173,6 +174,10 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
     });
     await prisma.firmaEditorial.create({
       data: { id_firma_editorial: firma, nombre_publico_firma: 'Firma día 15' },
+    });
+    await prisma.usuario.update({
+      where: { id_usuario: editor },
+      data: { id_supervisor: supervisor },
     });
     app = modulo.createNestApplication();
     app.useLogger(false);
@@ -216,6 +221,41 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
       });
     } finally {
       await app.close();
+    }
+  });
+
+  it('lista y marca avisos propios sin exponer ni modificar los de otro destinatario', async () => {
+    const noticia = await crear();
+    const propio = await prisma.notificacion.create({ data: {
+      id_usuario_destinatario: editor, id_noticia: noticia.id_noticia, tipo: 'solicitud_editorial_resuelta', mensaje: 'Aviso de prueba',
+    } });
+    const ajeno = await prisma.notificacion.create({ data: {
+      id_usuario_destinatario: segundo, id_noticia: noticia.id_noticia, tipo: 'solicitud_editorial_resuelta', mensaje: 'Aviso ajeno',
+    } });
+    await api().get('/api/notificaciones').expect(401);
+    await api().get('/api/notificaciones?filtro=no_leidas').set('x-cuenta-prueba','editor').expect(200)
+      .expect(r => expect(r.body.elementos).toEqual(expect.arrayContaining([expect.objectContaining({ id_notificacion: propio.id_notificacion, href: '#noticia/' + noticia.id_noticia })])));
+    await api().get('/api/notificaciones').set('x-cuenta-prueba','segundo').expect(200)
+      .expect(r => expect(r.body.elementos).toEqual(expect.arrayContaining([expect.objectContaining({ id_notificacion: ajeno.id_notificacion, href: null })])));
+    await api().post('/api/notificaciones/' + ajeno.id_notificacion + '/leida').set('x-cuenta-prueba','editor').expect(404);
+    await api().post('/api/notificaciones/' + propio.id_notificacion + '/leida').set('x-cuenta-prueba','editor').expect(201);
+    await api().post('/api/notificaciones/marcar-todas').set('x-cuenta-prueba','editor').expect(201);
+    await api().get('/api/notificaciones/contador').set('x-cuenta-prueba','editor').expect(200).expect({ no_leidas: 0 });
+    expect(await prisma.notificacion.findUnique({ where: { id_notificacion: ajeno.id_notificacion } })).toMatchObject({ leida_en: null });
+  });
+
+  it('aplica al enlace del aviso la misma autorización del detalle de supervisión', async () => {
+    const n = await crear();
+    await devolver(n).expect(200);
+    const avisos = await Promise.all([admin, supervisor, segundo].map(id_usuario_destinatario =>
+      prisma.notificacion.create({ data: { id_usuario_destinatario, id_noticia: n.id_noticia, tipo: 'solicitud_editorial_resuelta', mensaje: 'Aviso de prueba' } })
+    ));
+    for (const [i, rol] of ['superadmin', 'supervisor', 'segundo'].entries()) {
+      const detalle = await api().get(base(n)).set('x-cuenta-prueba', rol);
+      const lista = await api().get('/api/notificaciones').set('x-cuenta-prueba', rol).expect(200);
+      const aviso = lista.body.elementos.find(a => a.id_notificacion === avisos[i].id_notificacion);
+      expect(detalle.status).toBe(i === 1 ? 200 : 404);
+      expect(aviso.href).toBe(i === 1 ? '#revision/' + n.id_noticia : null);
     }
   });
 
@@ -284,7 +324,7 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
       await devolver(n, { observaciones }).expect(400);
     },
   );
-  it.each(['editor', 'superadmin'])(
+  it.each(['editor'])(
     'rechaza consultas y decisiones del rol %s',
     async (token) => {
       const n = await crear();
@@ -314,6 +354,30 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
         .post(base(n) + '/' + accion)
         .send({})
         .expect(401);
+  });
+  it('mantiene los totales completos al buscar y excluye la papelera', async () => {
+    const resumen = async (filtro = '') => {
+      const r = await api()
+        .get('/api/supervision/noticias?limite=1' + filtro)
+        .set('x-cuenta-prueba', 'supervisor')
+        .expect(200);
+      return (r.body as { resumen: Record<string, number> }).resumen;
+    };
+    const antes = await resumen();
+    const n = await crear();
+    await crear(false);
+    const completo = await resumen();
+    expect(completo.pendientes).toBe(antes.pendientes + 1);
+    expect(
+      await resumen(
+        '&buscar=sin-coincidencias-resumen&estado_trabajo=devuelta',
+      ),
+    ).toEqual(completo);
+    await prisma.noticia.update({
+      where: { id_noticia: n.id_noticia },
+      data: { enviada_papelera_en: new Date() },
+    });
+    expect((await resumen()).pendientes).toBe(antes.pendientes);
   });
   it('consulta pendientes de cualquier editor, filtra, pagina y oculta borradores nunca enviados', async () => {
     const n = await crear();
@@ -555,7 +619,7 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
   it('serializa decisiones de dos supervisores sobre la misma versión', async () => {
     const n = await crear();
     const r = await Promise.all([aprobar(n), devolver(n, {}, 'segundo')]);
-    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect(r.map((x) => x.status).sort()).toEqual([200, 404]);
     expect(
       await prisma.revisionEditorial.count({
         where: { id_version_noticia: version(n) },
@@ -569,7 +633,7 @@ conPostgres('Día 15: supervisión y decisiones con PostgreSQL', () => {
       aprobar(n, { destacar: true, posicion_destacado: 1 }),
       aprobar(otro, { destacar: true, posicion_destacado: 1 }, 'segundo'),
     ]);
-    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect(r.map((x) => x.status).sort()).toEqual([200, 404]);
   });
   it('revalida el contenido y permite devolverlo aunque su categoría se haya desactivado', async () => {
     const n = await crear();

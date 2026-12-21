@@ -1,3 +1,5 @@
+import { PublicidadModule } from './publicidad/publicidad.module';
+import { ConfiguracionModule } from './configuracion/configuracion.module';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -20,6 +22,8 @@ import { PublicacionesModule } from './publicaciones/publicaciones.module';
     SupervisionModule,
     PublicoModule,
     PublicacionesModule,
+    PublicidadModule,
+    ConfiguracionModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,0 +1,75 @@
+name: Preparar base Neon
+
+on:
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: Ambiente autorizado en este repositorio
+        required: true
+        type: choice
+        options: [qa, produccion]
+      crear_superadmin:
+        description: Verificar y vincular la identidad del primer Superadmin
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b07-neon
+  cancel-in-progress: false
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: 03_Desarrollo
+    env:
+      APP_ENV: ${{ inputs.ambiente }}
+      NEON_HOST_QA: ${{ vars.NEON_HOST_QA }}
+      NEON_DATABASE_QA: ${{ vars.NEON_DATABASE_QA }}
+      NEON_HOST_PROD: ${{ vars.NEON_HOST_PROD }}
+      NEON_DATABASE_PROD: ${{ vars.NEON_DATABASE_PROD }}
+    steps:
+      - name: Confirmar repositorio, ambiente y rama
+        working-directory: .
+        env:
+          REPO_AUTORIZADO: ${{ vars.B07_REPOSITORIO }}
+          AMBIENTE_AUTORIZADO: ${{ vars.B07_AMBIENTE }}
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != "$REPO_AUTORIZADO" || "$APP_ENV" != "$AMBIENTE_AUTORIZADO" ]]; then
+            echo "Repositorio o ambiente sin autorización."; exit 1
+          fi
+          case "$APP_ENV:$GITHUB_REF" in
+            qa:refs/heads/qa/entrega-diciembre|produccion:refs/heads/main) ;;
+            *) echo "Rama no autorizada para el ambiente."; exit 1 ;;
+          esac
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: corepack pnpm install --frozen-lockfile --prod=false
+      - name: Compilar utilidad de alta inicial
+        if: inputs.crear_superadmin
+        run: |
+          corepack pnpm --filter api exec prisma generate --no-hints
+          corepack pnpm --filter api run build
+      - name: Migrar e inicializar catálogos
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.B07_DATABASE_DIRECT_URL }}
+        run: node apps/api/scripts/preparar-base.cjs --remoto --confirmar
+      - name: Vincular primer Superadmin
+        if: inputs.crear_superadmin
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.B07_DATABASE_DIRECT_URL }}
+          AUTH0_ISSUER_BASE_URL: ${{ vars.B07_AUTH0_ISSUER }}
+          B07_AUTH0_CLIENT_ID: ${{ secrets.B07_AUTH0_CLIENT_ID }}
+          B07_AUTH0_CLIENT_SECRET: ${{ secrets.B07_AUTH0_CLIENT_SECRET }}
+          B07_ADMIN_IDENTIDAD: ${{ secrets.B07_ADMIN_IDENTIDAD }}
+        run: node apps/api/scripts/primer-superadmin.cjs --remoto --confirmar

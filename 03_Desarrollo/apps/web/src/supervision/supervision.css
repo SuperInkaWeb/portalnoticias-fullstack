@@ -1,6 +1,6 @@
 .filtros-supervision .campo-temas {
   flex: 1;
-  min-width: 180px;
+  min-width: min(100%, 140px);
 }
 .supervision .tabla-temas td p {
   font-weight: 400;
@@ -30,6 +30,30 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
+.estados-de-revision {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.estados-de-revision span {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--informacion-fondo);
+  color: var(--informacion);
+}
+.estados-de-revision span:first-child {
+  background: var(--advertencia-fondo);
+  color: var(--advertencia);
+}
+.mesa-revision {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .mesa-revision { grid-template-columns: minmax(0, 1fr); }
+}
 .decision-editorial {
   width: min(700px, calc(100% - 32px));
 }
@@ -42,19 +66,14 @@
 .decision-editorial textarea,
 .decision-editorial select {
   width: 100%;
-  border: 1px solid #bdcedb;
-  border-radius: 6px;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-control);
+  min-height: var(--altura-control);
   padding: 12px;
   background: white;
   color: var(--azul);
   font: inherit;
   min-width: 0;
-}
-.decision-editorial input:focus-visible,
-.decision-editorial textarea:focus-visible,
-.decision-editorial select:focus-visible {
-  outline: 3px solid #e5a136;
-  outline-offset: 2px;
 }
 .decision-editorial small {
   color: var(--muted);
@@ -83,8 +102,8 @@
   overflow-wrap: anywhere;
 }
 .observaciones-editor {
-  border-left: 4px solid #c58b35;
-  background: #fffaf0;
+  border-left: 3px solid var(--advertencia);
+  background: var(--advertencia-fondo);
 }
 .observacion-texto {
   white-space: pre-wrap;
@@ -144,4 +163,28 @@
   padding-top: 16px;
   padding-bottom: 8px;
   border-top: 1px solid var(--borde);
+}
+
+/* Resumen completo de supervisión, separado de los filtros de la tabla. */
+.supervision .resumen-supervision {
+  margin: 24px 0;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.resumen-supervision > button {
+  cursor: pointer;
+}
+.resumen-supervision > button[aria-pressed="true"] {
+  border-color: var(--verde);
+  background: #edf5f3;
+  box-shadow: inset 0 -3px var(--verde);
+}
+@media (max-width: 1000px) {
+  .supervision .resumen-supervision {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .supervision .resumen-supervision {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

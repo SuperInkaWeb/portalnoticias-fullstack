@@ -9,6 +9,10 @@ export type ConsultaTemas = {
   limite: number;
 };
 export type Tema = {
+  editor?: {
+    nombre_usuario: string;
+    supervisor_asignado?: { nombre_usuario: string } | null;
+  };
   id_noticia: string;
   estado_publicacion: string;
   actualizada_en: string;
@@ -49,6 +53,7 @@ export async function consultarTemas(
   consulta: ConsultaTemas,
   signal: AbortSignal,
   papelera = false,
+  administracion = false,
 ): Promise<PaginaTemas> {
   const parametros = new URLSearchParams({
     pagina: String(consulta.pagina),
@@ -57,7 +62,10 @@ export async function consultarTemas(
   if (consulta.buscar.trim()) parametros.set("buscar", consulta.buscar.trim());
   if (consulta.estado) parametros.set("estado_trabajo", consulta.estado);
   const respuesta = await solicitarApi(
-    "/api/noticias/" + (papelera ? "papelera?" : "mis-temas?") + parametros,
+    (administracion
+      ? "/api/administracion/noticias" + (papelera ? "/papelera?" : "?")
+      : "/api/noticias/" + (papelera ? "papelera?" : "mis-temas?")) +
+      parametros,
     {
       privada: true,
       signal,

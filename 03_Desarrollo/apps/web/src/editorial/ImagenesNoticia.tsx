@@ -1,3 +1,4 @@
+import { portadaCompatible } from "./validacion-imagen";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiEditorial, esErrorAcceso, mensajeError } from "./api-editorial";
@@ -114,9 +115,11 @@ export function ImagenesNoticia({
     }
     if (
       destino === "portada" &&
-      ((recurso.ancho_px ?? 0) < 1200 || (recurso.alto_px ?? 0) < 675)
+      !portadaCompatible(recurso.ancho_px, recurso.alto_px)
     ) {
-      setError("La portada requiere al menos 1200 × 675 píxeles.");
+      setError(
+        "La portada requiere al menos 1280 × 720 píxeles y proporción exacta 16:9.",
+      );
       return;
     }
     if (
@@ -215,9 +218,19 @@ export function ImagenesNoticia({
       className="bloque-editorial"
       aria-label="Imágenes de la versión"
     >
+      {seleccion.some(
+        (i) =>
+          i.funcion === "portada" &&
+          !portadaCompatible(i.recurso.ancho_px, i.recurso.alto_px),
+      ) && (
+        <p role="alert" className="mensaje">
+          La portada guardada no cumple 1280 × 720 px y proporción 16:9.
+          Reemplázala antes de enviar o publicar esta versión.
+        </p>
+      )}
       <header className="cabecera-bloque">
         <h2>Imágenes de esta versión</h2>
-        <Ayuda>
+        <Ayuda nombre="Cómo gestionar las imágenes de esta versión">
           <p>
             Seleccionar reutiliza un archivo de tu biblioteca personal. El texto
             alternativo describe la imagen para lectores de pantalla; el crédito
@@ -226,7 +239,8 @@ export function ImagenesNoticia({
           <p>
             Se admite una portada y hasta diez imágenes de galería, ordenadas.
             Quitar desvincula la imagen de esta versión, conservando el archivo
-            en la biblioteca de quien lo subió. Pulsa Guardar imágenes para confirmar los cambios.
+            en la biblioteca de quien lo subió. Pulsa Guardar imágenes para
+            confirmar los cambios.
           </p>
         </Ayuda>
       </header>

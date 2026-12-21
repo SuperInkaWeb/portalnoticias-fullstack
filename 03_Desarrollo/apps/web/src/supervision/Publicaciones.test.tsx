@@ -256,11 +256,11 @@ describe("Retiro con responsabilidad del Supervisor", () => {
     expect(cerrar).not.toHaveBeenCalled();
     expect(cambios).toHaveBeenLastCalledWith(true);
     fireEvent.click(
-      screen.getByRole("button", { name: "Ayuda del formulario" }),
+      screen.getByRole("button", { name: "Cómo retirar una publicación" }),
     );
     expect(
       within(
-        screen.getByRole("dialog", { name: "Ayuda del formulario" }),
+        screen.getByRole("dialog", { name: "Cómo retirar una publicación" }),
       ).getByText(/se cancelan las programaciones pendientes/),
     ).toBeInTheDocument();
   });
@@ -338,4 +338,19 @@ it("presenta caducidad automática y retiro manual con actor, motivo y transici�
   expect(
     within(evento).getByText("Motivo: Retiro acordado"),
   ).toBeInTheDocument();
+});
+
+it("el cierre del retiro permite descartar el motivo dentro del modal", () => {
+  abrirRetiro();
+  motivo();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar retiro" }));
+  expect(cerrar).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Seguir editando" }));
+  expect(
+    screen.queryByRole("button", { name: "Descartar y cerrar" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar retiro" }));
+  fireEvent.click(screen.getByRole("button", { name: "Descartar y cerrar" }));
+  expect(cerrar).toHaveBeenCalledOnce();
+  expect(fetchPrueba).not.toHaveBeenCalled();
 });

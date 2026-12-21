@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
@@ -42,8 +42,9 @@ describe("Acceso del personal", () => {
       respuesta(200, { autenticado: true, nombre: "Persona de prueba", rol }),
     );
     render(<App />);
+    await screen.findByRole("heading", { name: /Bienvenido, Persona de prueba/ });
     expect(
-      await screen.findByRole("heading", { name: etiqueta }),
+      within(screen.getByRole("main")).getByText(etiqueta),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: /Bienvenido, Persona de prueba/ }),
@@ -140,13 +141,28 @@ describe("Acceso del personal", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Tu sesión está por vencer",
     );
-    expect(fetchPrueba).toHaveBeenCalledTimes(1);
+    expect(fetchPrueba.mock.calls.filter(([url]) => String(url).includes("/api/auth/sesion"))).toHaveLength(1);
+    expect(fetchPrueba.mock.calls.filter(([url]) => String(url).includes("/notificaciones/contador")).length).toBeGreaterThan(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
     });
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Tu sesión ha finalizado",
     );
+  });
+
+  it("actualiza el contador de notificaciones en la misma vista y anuncia la cantidad", async () => {
+    vi.useFakeTimers();
+    let cantidad = 1;
+    fetchPrueba.mockImplementation(async (url) => String(url).includes("notificaciones/contador")
+      ? respuesta(200, { no_leidas: cantidad })
+      : respuesta(200, { autenticado: true, nombre: "Prueba", rol: "editor" }));
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("link", { name: "Notificaciones, 1 aviso sin leer" })).toBeInTheDocument();
+    cantidad = 3;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(screen.getByRole("link", { name: "Notificaciones, 3 avisos sin leer" })).toBeInTheDocument();
   });
 
   it("presenta el rechazo que llega del callback de Auth0", async () => {

@@ -6,12 +6,13 @@
 }
 .usuarios-panel h1 {
   margin: 12px 0;
+  font: 400 clamp(32px, 4vw, 40px)/1.2 var(--tipografia-titular);
 }
 .tarjeta-alta {
   margin: 26px 0;
   padding: 24px;
   border: 1px solid var(--borde, #d6e2e9);
-  border-radius: 12px;
+  border-radius: var(--radio-panel);
   background: #fff;
 }
 .tarjeta-alta h2 {
@@ -25,7 +26,7 @@
 }
 .campos-alta {
   display: grid;
-  grid-template-columns: 1fr 1fr minmax(150px, 0.6fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(110px, 0.6fr);
   gap: 18px;
 }
 .usuarios-panel label {
@@ -81,10 +82,56 @@
   .tarjeta-alta {
     padding: 18px;
   }
-  .tabla-usuarios table {
-    min-width: 650px;
-  }
+  .tabla-usuarios :is(table, tbody) { display: block; }
+  .tabla-usuarios thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .tabla-usuarios tr { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--borde); }
+  .tabla-usuarios td, .tabla-usuarios td:last-child { padding: 0; border: 0; width: auto; overflow-wrap: anywhere; }
+  .tabla-usuarios td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 14px; font-weight: 600; }
   .buscar-usuarios {
     flex-wrap: wrap;
   }
+}
+
+/* Controles consistentes para invitación, búsqueda y edición del personal. */
+.usuarios-panel input, .usuarios-panel select {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--altura-control);
+  padding: 11px 14px; border: 1px solid var(--borde-control); border-radius: var(--radio-control);
+  background: #fff; color: var(--azul); font: inherit;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.usuarios-panel input::placeholder { color: #718096; }
+.modificar-usuario { width: min(560px, calc(100vw - 32px)); }
+.modificar-usuario form, .datos-persona { display: grid; gap: 18px; }
+.modificar-usuario input[readonly] { background: #f4f7f9; color: var(--muted); }
+.datos-persona dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0; }
+.datos-persona dt { font-size: 13px; color: var(--muted); }
+.datos-persona dd { margin: 4px 0 0; font-weight: 600; }
+.modificar-usuario small { color: var(--muted); line-height: 1.5; }
+.acciones-usuario { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.estado-usuario { display: inline-block; padding: 2px 8px; border-radius: 4px; background: var(--informacion-fondo); color: var(--informacion); }
+.buscar-usuarios { flex-wrap: wrap; padding: 16px; background: #eaf0f3; border-radius: var(--radio-panel); }
+.buscar-usuarios label { width: auto; flex: 1 1 150px; }
+.modificar-usuario[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); overflow: hidden; }
+.modificar-usuario .encabezado-dialogo { flex-shrink: 0; }
+.cuerpo-modificar-usuario { min-height: 0; overflow-y: auto; padding: 4px 4px 4px 1px; }
+.modificar-usuario .mensaje { display: grid; gap: 12px; margin-top: 16px; }
+.modificar-usuario label.confirmacion-identidad { display: flex; align-items: start; gap: 10px; }
+.modificar-usuario input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; padding: 0; flex: 0 0 18px; margin-top: 3px; }
+.accion-destructiva { border: 1px solid #e0b4b4; border-radius: var(--radio-control); padding: 14px; margin-top: 16px; }
+.accion-destructiva .pie-dialogo { flex-wrap: wrap; }
+.accion-destructiva .boton-peligro:not(:disabled) { background: var(--peligro); border-color: var(--peligro); }
+.accion-destructiva .boton-peligro { width: auto; justify-content: center; }
+.modificar-usuario input[type="checkbox"] { accent-color: var(--verde); }
+.datos-perfil { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.datos-perfil dd { margin: 5px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.datos-perfil dt { color: var(--muted); }
+.selector-manifiesto { position: relative; display: grid; gap: 10px; padding: 16px; margin: 16px 0; border: 1px dashed var(--borde-control); border-radius: var(--radio-control); overflow-wrap: anywhere; }
+.selector-manifiesto .archivo-oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.selector-manifiesto:focus-within { outline: 2px solid var(--informacion); outline-offset: 2px; }
+.acciones-manifiesto { display: flex; flex-wrap: wrap; gap: 10px; }
+.confirmacion-importacion { display: grid; gap: 12px; padding: 16px; margin-top: 16px; border: 1px solid var(--borde); border-radius: var(--radio-control); }
+.confirmacion-importacion label { display: grid; gap: 8px; }
+@media (max-width: 760px) {
+  .datos-perfil { grid-template-columns: 1fr; }
+  .buscar-usuarios label { flex-basis: 100%; }
 }

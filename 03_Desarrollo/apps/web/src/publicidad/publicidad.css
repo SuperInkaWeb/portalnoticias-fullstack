@@ -1,0 +1,183 @@
+.contenido-con-publicidad {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 24px;
+}
+.contenido-con-publicidad:has(> .espacio-lateral) {
+  grid-template-columns: minmax(0, 1fr) clamp(180px, 18vw, 300px);
+}
+.espacio-publicitario {
+  min-width: 0;
+  margin: 0 auto 24px;
+  width: min(100%, 970px);
+}
+.espacio-inferior { margin: 24px auto 0; }
+.espacio-publicitario img { border-radius: var(--radio-control); }
+.espacio-publicitario.espacio-lateral {
+  width: 100%;
+}
+.espacio-publicitario > span,
+.vista-espacio > span {
+  display: block;
+  margin-block-end: 5px;
+  font-size: 0.8rem;
+  color: var(--gris, #445666);
+}
+.espacio-publicitario img,
+.vista-espacio img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 970 / 250;
+  object-fit: contain;
+  background: #f0f3f4;
+}
+.espacio-lateral img,
+.vista-espacio.lateral img {
+  aspect-ratio: 1 / 2;
+}
+.publicidad-config {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 16px;
+}
+.publicidad-config form {
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-tarjeta);
+  align-content: start;
+  min-width: 0;
+}
+.publicidad-config h3 { margin: 0; }
+.publicidad-admin form {
+  display: grid;
+  gap: 12px;
+}
+.dialogo-publicidad .formulario-campana {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dialogo-publicidad .boton-editorial { width: auto; }
+.dialogo-publicidad input { min-width: 0; }
+:is(.publicidad-admin, .dialogo-publicidad) [aria-pressed="true"] {
+  background: var(--verde);
+  border-color: var(--verde);
+  color: white;
+}
+.publicidad-admin .estado-usuario {
+  display: inline-block;
+  background: var(--informacion-fondo);
+  color: var(--informacion);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+@media (max-width: 560px) {
+  .dialogo-publicidad .formulario-campana { grid-template-columns: minmax(0, 1fr); }
+}
+.publicidad-admin img {
+  max-width: 100%;
+}
+.publicidad-admin .banner-en-lista {
+  width: 128px;
+  height: 74px;
+  object-fit: contain;
+  background: #f0f3f4;
+}
+.vista-espacios {
+  max-width: 970px;
+  margin: 0 auto;
+  padding: 16px;
+  border: 1px solid #d5dfe6;
+  border-radius: 12px;
+  background: #f9faf8;
+}
+.vista-espacios.movil {
+  max-width: 390px;
+}
+.vista-espacio {
+  padding: 8px;
+  margin-block: 8px;
+  min-width: 0;
+  border: 1px dashed #adbcca;
+  border-radius: 6px;
+}
+.vista-espacio.lateral {
+  max-width: 300px;
+}
+.vista-espacio p {
+  margin: 4px 0;
+}
+.vista-espacio > p {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 970 / 250;
+  background: var(--fondo);
+  text-align: center;
+  padding: 8px;
+}
+.vista-espacio.lateral > p { aspect-ratio: 1 / 2; }
+.vista-imagen-error {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  aspect-ratio: 970 / 250;
+  min-height: 110px;
+  padding: 8px;
+  background: var(--fondo);
+  text-align: center;
+}
+.vista-espacio.lateral .vista-imagen-error { aspect-ratio: 1 / 2; }
+@media (max-width: 800px) {
+  .espacio-publicitario.espacio-lateral {
+    display: none;
+  }
+  .contenido-con-publicidad:has(> .espacio-lateral) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.vista-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32%);
+  gap: 12px;
+  min-height: 75px;
+}
+.aviso-publicidad-modal {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  margin: auto;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-panel);
+  background: white;
+  color: var(--azul);
+  box-shadow: 0 18px 60px #152b4040;
+}
+.aviso-publicidad-modal::backdrop { background: #13283d99; }
+.aviso-publicidad-marca {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  background: var(--azul);
+  border-bottom: 3px solid #d5a649;
+  border-radius: 8px;
+  color: white;
+  font-weight: 700;
+  margin-bottom: 16px;
+}
+.aviso-publicidad-modal h2 {
+  font-family: var(--tipografia-titular);
+  font-size: clamp(25px, 5vw, 34px);
+  line-height: 1.15;
+  margin: 0 0 12px;
+}
+.aviso-publicidad-modal p { color: var(--muted); line-height: 1.55; }
+.aviso-publicidad-modal ol {
+  padding: 12px 12px 12px 32px;
+  background: var(--fondo);
+  border-radius: var(--radio-control);
+  line-height: 1.5;
+}
+.aviso-publicidad-modal li + li { margin-top: 6px; }
+.aviso-publicidad-acciones { display: grid; gap: 10px; margin-top: 20px; }
+.aviso-publicidad-acciones button { width: 100%; white-space: normal; }

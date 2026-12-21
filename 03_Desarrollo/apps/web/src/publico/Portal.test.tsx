@@ -91,6 +91,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("Portal público sin sesión", () => {
+  it("ofrece menú público con Escape y retorno de foco", () => {
+    preparar();
+    render(<Portal />);
+    const disparador = screen.getByRole("button", { name: "Menú" });
+    fireEvent.click(disparador);
+    const menu = screen.getByRole("navigation", { name: "Menú público" });
+    const ingreso = within(menu).getByRole("link", { name: "Ingreso del personal" });
+    ingreso.focus();
+    fireEvent.keyDown(ingreso, { key: "Escape" });
+    expect(disparador).toHaveFocus();
+    expect(disparador).toHaveAttribute("aria-expanded", "false");
+    expect(menu).not.toBeVisible();
+  });
+  it("cierra el menú público con Escape después de mover el foco al contenido", () => {
+    preparar();
+    render(<Portal />);
+    const disparador = screen.getByRole("button", { name: "Menú" });
+    fireEvent.click(disparador);
+    const menu = screen.getByRole("navigation", { name: "Menú público" });
+    const contenido = screen.getByRole("main");
+    contenido.focus();
+    expect(contenido).toHaveFocus();
+    fireEvent.keyDown(contenido, { key: "Escape" });
+    expect(disparador).toHaveFocus();
+    expect(disparador).toHaveAttribute("aria-expanded", "false");
+    expect(menu).not.toBeVisible();
+  });
   it("abre el sitio público directamente en la raíz sin consultar la sesión", async () => {
     window.history.replaceState({}, "", "/");
     preparar();
@@ -197,7 +224,7 @@ describe("Portal público sin sesión", () => {
     render(<Portal />);
     await screen.findByRole("heading", { name: noticia().titulo });
     const enlace = screen.getByRole("link", {
-      name: "Leer " + noticia().titulo,
+      name: noticia().titulo,
     });
     expect(enlace.getAttribute("href")).toContain(
       "#publico/noticia/feria-de-la-comunidad?pagina=1&limite=10&id_seccion=s1",
@@ -290,7 +317,7 @@ describe("Portal público sin sesión", () => {
   });
 });
 describe("Lectura pública", () => {
-  it("muestra nota, fecha de Ecuador, firmas y referencias sin acciones internas", async () => {
+  it("muestra nota, fecha de Perú, firmas y referencias sin acciones internas", async () => {
     preparar();
     render(<LecturaPublica slug={noticia().slug} volver="#publico" />);
     await screen.findByRole("heading", { name: noticia().titulo });
@@ -306,7 +333,7 @@ describe("Lectura pública", () => {
     expect(
       screen.queryByRole("button", { name: /aprobar|Guardar|Enviar/i }),
     ).not.toBeInTheDocument();
-    expect(document.title).toBe(noticia().titulo + " · Portal de Noticias");
+    await waitFor(() => expect(document.title).toBe(noticia().titulo + " · Portal de Noticias"));
   });
   it("presenta un 404 público sin revelar el motivo ni ofrecer un login", async () => {
     fetchPrueba.mockResolvedValue(
@@ -458,7 +485,7 @@ describe("Día 20: secciones, detalle y metadatos", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Cultura",
     );
-    expect(meta('meta[name="robots"]')).toBe("index, follow");
+    await waitFor(() => expect(meta('meta[name="robots"]')).toBe("index, follow"));
   });
   it("explica una sección inexistente y evita indexar ese resultado", async () => {
     preparar(noticia(), 0);
@@ -487,11 +514,13 @@ describe("Día 20: secciones, detalle y metadatos", () => {
   });
   it("muestra una página desconocida sin consultar noticias ni acceso privado", async () => {
     window.history.replaceState({}, "", "/#publico/ruta-inventada");
+    fetchPrueba.mockResolvedValue(respuesta({}));
     render(<Portal />);
     await screen.findByRole("heading", {
       name: "Esta página no está disponible",
     });
-    expect(fetchPrueba).not.toHaveBeenCalled();
+    expect(fetchPrueba).toHaveBeenCalledTimes(1);
+    expect(fetchPrueba).toHaveBeenCalledWith('/api/publico/configuracion', expect.objectContaining({ credentials: 'omit' }));
     expect(meta('meta[name="robots"]')).toBe("noindex, nofollow");
   });
   it("enlaza el artículo con su sección y conserva el regreso a la página filtrada", async () => {
@@ -595,7 +624,7 @@ describe("Día 21: búsqueda del lector", () => {
       ),
     ).toBe(true);
   });
-  it("envía días completos según Ecuador y conserva las fechas al volver al detalle", async () => {
+  it("envía días completos según Perú y conserva las fechas al volver al detalle", async () => {
     preparar();
     render(<Portal />);
     await screen.findByLabelText("Buscar noticias");
@@ -626,7 +655,7 @@ describe("Día 21: búsqueda del lector", () => {
     const consulta = new URLSearchParams(window.location.hash.split("?")[1]);
     expect(consulta.get("desde")).toBe("2026-11-01T05:00:00.000Z");
     expect(consulta.get("hasta")).toBe("2026-12-01T05:00:00.000Z");
-    const leer = screen.getByRole("link", { name: "Leer " + noticia().titulo });
+    const leer = screen.getByRole("link", { name: noticia().titulo });
     const enlace = leer.getAttribute("href")!;
     await act(async () => {
       window.location.hash = enlace;

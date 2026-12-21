@@ -1,3 +1,4 @@
+import { SolicitudesEditoriales } from "./SolicitudesEditoriales";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiEditorial, esErrorAcceso, mensajeError } from "./api-editorial";
@@ -21,7 +22,7 @@ import { ConfirmarEnvio } from "./ConfirmarEnvio";
 import { HistorialNoticia } from "./HistorialNoticia";
 import { EstadoPublicacion } from "./EstadoPublicacion";
 import {
-  fechaEcuador,
+  fechaLima,
   fechaUTC,
   mostrarFechaEditorial,
   estadosTrabajo,
@@ -53,8 +54,8 @@ export type CamposNoticia = CamposPropuesta & {
 function campos(v: Version): CamposNoticia {
   return {
     modalidad_propuesta: v.modalidad_propuesta ?? "",
-    publicacion_propuesta_en: fechaEcuador(v.publicacion_propuesta_en),
-    retiro_propuesto_en: fechaEcuador(v.retiro_propuesto_en),
+    publicacion_propuesta_en: fechaLima(v.publicacion_propuesta_en),
+    retiro_propuesto_en: fechaLima(v.retiro_propuesto_en),
     destacado_propuesto: v.destacado_propuesto ?? false,
     mostrar_portada_en_tarjeta: v.mostrar_portada_en_tarjeta ?? true,
     titulo: v.titulo,
@@ -379,6 +380,7 @@ export function FormularioNoticia({
         </div>
       </div>
       <aside className="barra-edicion" aria-label="Acciones y guardado">
+        <h2>Barra de edición</h2>
         {error && (
           <p className="mensaje mensaje-denegada" role="alert">
             {error}
@@ -389,7 +391,7 @@ export function FormularioNoticia({
             {mensaje}
           </p>
         )}
-        <div className="acciones-editoriales">
+        <div className="acciones-editoriales acciones-guardado">
           <button
             type="submit"
             form="formulario-noticia"
@@ -400,11 +402,6 @@ export function FormularioNoticia({
           </button>
           <span>
             {pendiente ? "Hay cambios sin guardar." : "Sin cambios pendientes."}
-          </span>
-          <span>
-            {imagenesPendientes
-              ? "Imágenes con cambios sin guardar."
-              : "Sin cambios en las imágenes."}
           </span>
         </div>
         <div className="acciones-editoriales">
@@ -423,6 +420,11 @@ export function FormularioNoticia({
               Guardar imágenes
             </button>
           )}
+          <span>
+            {imagenesPendientes
+              ? "Imágenes con cambios sin guardar."
+              : "Sin cambios en las imágenes."}
+          </span>
           <button
             type="button"
             className="boton-secundario"
@@ -461,6 +463,13 @@ export function FormularioNoticia({
         </nav>
       </aside>
       <EstadoPublicacion noticia={noticia} />
+      {noticia.estado_publicacion !== "sin_publicar" && (
+        <SolicitudesEditoriales
+          id={id}
+          actividad={actividad}
+          accesoRechazado={accesoRechazado}
+        />
+      )}
       <p>
         Actualiza el estado para consultar cambios de publicación o retiro.
         Guarda primero los cambios de texto e imágenes si estás editando.
@@ -474,7 +483,7 @@ export function FormularioNoticia({
             <>
               {" "}
               Enviada el {mostrarFechaEditorial(version.enviada_en)} (hora de
-              Ecuador).
+              Perú).
             </>
           )}
         </p>
@@ -490,8 +499,7 @@ export function FormularioNoticia({
               <p className="observacion-texto">{devolucion.observaciones}</p>
               <p>
                 {devolucion.supervisor.nombre_usuario} ·{" "}
-                {mostrarFechaEditorial(devolucion.decidida_en)} · hora de
-                Ecuador
+                {mostrarFechaEditorial(devolucion.decidida_en)} · hora de Perú
               </p>
             </>
           ) : (
@@ -521,10 +529,10 @@ export function FormularioNoticia({
           >
             <header className="cabecera-bloque">
               <h2>Datos de la noticia</h2>
-              <Ayuda>
+              <Ayuda nombre="Cómo completar los datos de la noticia">
                 <p>
                   El título admite hasta 140 caracteres y el resumen breve hasta
-                  300. El antetítulo introduce el tema; la fecha del hecho
+                  300 palabras. El antetítulo introduce el tema; la fecha del hecho
                   indica cuándo ocurrió, no cuándo se publicará.
                 </p>
                 <p>
@@ -653,7 +661,7 @@ export function FormularioNoticia({
           >
             <header className="cabecera-bloque">
               <h2>Firmas y etiquetas</h2>
-              <Ayuda>
+              <Ayuda nombre="Cómo seleccionar firmas y etiquetas">
                 <p>
                   Selecciona hasta tres firmas de autoría pública en el orden en
                   que aparecerán. No son firmas digitales ni cuentas del portal.
@@ -782,7 +790,7 @@ export function FormularioNoticia({
                 Contenido ·{" "}
                 {datos.formato ? formatos[datos.formato] : "Por definir"}
               </h2>
-              <Ayuda>
+              <Ayuda nombre="Cómo preparar el contenido según el formato">
                 <p>
                   Nota y columna requieren cuerpo con texto. Vídeo utiliza un
                   enlace principal de YouTube; la galería requiere entre dos y

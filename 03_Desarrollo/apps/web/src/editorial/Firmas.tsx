@@ -80,7 +80,7 @@ export function CrearFirma({
       <form onSubmit={(e) => void enviar(e)}>
         <header className="cabecera-bloque">
           <h2 id={titulo}>Registrar firma</h2>
-          <Ayuda>
+          <Ayuda nombre="Cómo registrar una firma pública">
             <p>
               Una firma es el nombre público de quien escribió el contenido. No
               crea una cuenta de acceso. Verifica que no exista antes de

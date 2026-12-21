@@ -1,3 +1,4 @@
+import { portadaCompatible } from '../multimedia/limites-multimedia';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../base-datos/prisma.service';
 import { Prisma } from '../generado/prisma/client';
@@ -128,7 +129,7 @@ export class PublicacionesService {
         } catch {
           resumen.errores++;
           this.logger.error(
-            `No se ejecutó la programación ${candidata.id_programacion_publicacion}. Sigue pendiente para reintentar; comprobar también su posición de destacado.`,
+            `No se ejecutó la programación ${candidata.id_programacion_publicacion}. Sigue pendiente para reintentar; revisar el estado de la programación.`,
           );
         }
       }
@@ -149,7 +150,18 @@ export class PublicacionesService {
         await tx.$queryRaw`SELECT id_programacion_publicacion FROM programacion_publicacion WHERE id_programacion_publicacion = ${id}::uuid FOR UPDATE`;
         const p = await tx.programacionPublicacion.findUnique({
           where: { id_programacion_publicacion: id },
-          include: { noticia: true, version: true, revision: true },
+          include: {
+            noticia: true,
+            version: {
+              include: {
+                usos_multimedia: {
+                  where: { funcion: 'portada' },
+                  include: { recurso: true },
+                },
+              },
+            },
+            revision: true,
+          },
         });
         const ahora = fechaPrueba ?? new Date();
         if (
@@ -163,6 +175,9 @@ export class PublicacionesService {
           !n.enviada_papelera_en &&
           n.estado_publicacion !== 'despublicada' &&
           p.version.estado_trabajo === 'cerrada' &&
+          p.version.usos_multimedia.every((u) =>
+            portadaCompatible(u.recurso.ancho_px, u.recurso.alto_px),
+          ) &&
           p.revision.decision === 'aprobada' &&
           p.revision.modalidad_autorizada === 'programada' &&
           p.revision.decidida_en <= ahora &&
@@ -173,6 +188,17 @@ export class PublicacionesService {
             where: { id_programacion_publicacion: id },
             data: { estado: 'cancelada', cerrada_en: ahora },
           });
+          if (n.estado_publicacion === 'programada' && !n.enviada_papelera_en) {
+            await tx.noticia.update({
+              where: { id_noticia: n.id_noticia },
+              data: {
+                estado_publicacion: n.id_version_publica
+                  ? 'despublicada'
+                  : 'sin_publicar',
+                actualizada_en: ahora,
+              },
+            });
+          }
           await this.registrar(tx, p, ahora, 'programacion_cancelada', {
             motivo:
               'La autorización o la noticia ya no permiten ejecutar esta programación.',
@@ -185,7 +211,7 @@ export class PublicacionesService {
             data: { estado: 'expirada', cerrada_en: ahora },
           });
           // Una corrección fuera de vigencia no retira ni reemplaza la versión pública anterior.
-          if (!n.id_version_publica)
+          if (n.estado_publicacion === 'programada')
             await tx.noticia.update({
               where: { id_noticia: n.id_noticia },
               data: { estado_publicacion: 'expirada', actualizada_en: ahora },
@@ -200,17 +226,35 @@ export class PublicacionesService {
         const destacado = this.leerDestacado(p.revision.contenido_evaluado);
         // Se comparte con la aprobación inmediata para respetar las cinco posiciones únicas.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1110, 2)`;
-        if (
+        const posicionOcupada =
           destacado.destacar &&
-          (await tx.noticiaDestacada.findFirst({
+          !!(await tx.noticiaDestacada.findFirst({
             where: {
               activo: true,
               posicion: destacado.posicion!,
               id_noticia: { not: n.id_noticia },
             },
-          }))
-        ) {
-          throw new Error('La posición autorizada de destacado está ocupada.');
+          }));
+        const destacar = destacado.destacar && !posicionOcupada;
+        if (posicionOcupada) {
+          const motivo =
+            'La posición autorizada estaba ocupada. La noticia se publicó sin destacar.';
+          await this.registrar(tx, p, ahora, 'destacado_programado_omitido', {
+            motivo,
+            posicion_destacado: destacado.posicion,
+          });
+          await tx.notificacion.createMany({
+            data: [
+              ...new Set([n.id_usuario_editor, p.id_usuario_supervisor]),
+            ].map((id_usuario_destinatario) => ({
+              id_usuario_destinatario,
+              id_noticia: n.id_noticia,
+              id_revision_editorial: p.id_revision_editorial,
+              tipo: 'destacado_programado_omitido',
+              mensaje: motivo,
+              creada_en: ahora,
+            })),
+          });
         }
         const conservaFecha =
           n.estado_publicacion === 'publicada' &&
@@ -230,7 +274,7 @@ export class PublicacionesService {
           where: { id_noticia: n.id_noticia, activo: true },
           data: { activo: false, finalizada_en: ahora },
         });
-        if (destacado.destacar)
+        if (destacar)
           await tx.noticiaDestacada.create({
             data: {
               id_noticia: n.id_noticia,
@@ -246,8 +290,8 @@ export class PublicacionesService {
         await this.registrar(tx, p, ahora, 'noticia_publicada', {
           id_version_publica_anterior: n.id_version_publica,
           estado_publicacion_anterior: n.estado_publicacion,
-          destacar: destacado.destacar,
-          posicion_destacado: destacado.posicion,
+          destacar,
+          posicion_destacado: destacar ? destacado.posicion : null,
         });
         return 'publicadas';
       },

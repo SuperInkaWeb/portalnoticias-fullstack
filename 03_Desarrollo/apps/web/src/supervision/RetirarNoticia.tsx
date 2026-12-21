@@ -1,3 +1,4 @@
+import { AvisoDescartar } from "../editorial/AvisoDescartar";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Ayuda } from "../editorial/Ayuda";
@@ -49,13 +50,13 @@ export function RetirarNoticia({
       if (origen instanceof HTMLElement && origen.isConnected) origen.focus();
     };
   }, []);
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
   function cancelar() {
     if (enviando.current) return;
-    if (
-      motivo &&
-      !window.confirm("Hay un motivo sin enviar. ¿Deseas descartarlo?")
-    )
+    if (motivo) {
+      setConfirmarDescarte(true);
       return;
+    }
     cerrar();
   }
   async function confirmar(e: FormEvent) {
@@ -107,7 +108,7 @@ export function RetirarNoticia({
       <div className="encabezado-dialogo">
         <h2 id={titulo}>Retirar del sitio público</h2>
         <div className="acciones-dialogo">
-          <Ayuda>
+          <Ayuda nombre="Cómo retirar una publicación">
             <p>
               Indica por qué se retira la noticia. El motivo, tu nombre y la
               fecha quedarán en el historial.
@@ -129,6 +130,12 @@ export function RetirarNoticia({
           </button>
         </div>
       </div>
+      {confirmarDescarte && (
+        <AvisoDescartar
+          continuar={() => setConfirmarDescarte(false)}
+          descartar={cerrar}
+        />
+      )}
       <p className="aviso-editorial">
         Retirarás la versión pública actual. Las versiones de trabajo se
         conservarán. La noticia dejará de aparecer en el sitio público.

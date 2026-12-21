@@ -47,13 +47,18 @@ model RolPermiso {
 }
 
 model Usuario {
-  id_usuario     String   @id @default(uuid()) @db.Uuid
-  id_rol         String   @db.Uuid
-  nombre_usuario String
-  correo         String?  @unique
-  activo         Boolean
-  creado_en      DateTime @default(now()) @db.Timestamptz(3)
-  actualizado_en DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  cuota_multimedia       CuotaMultimedia?
+  operaciones_multimedia OperacionMultimedia[]
+  id_usuario             String                @id @default(uuid()) @db.Uuid
+  id_rol                 String                @db.Uuid
+  id_supervisor          String?               @db.Uuid
+  supervisor_asignado    Usuario?              @relation("EquipoEditorial", fields: [id_supervisor], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  editores_asignados     Usuario[]             @relation("EquipoEditorial")
+  nombre_usuario         String
+  correo                 String?               @unique
+  activo                 Boolean
+  creado_en              DateTime              @default(now()) @db.Timestamptz(3)
+  actualizado_en         DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
 
   rol                          Rol                       @relation("UsuarioRol", fields: [id_rol], references: [id_rol], onDelete: Restrict, onUpdate: Restrict)
   sesiones                     SesionUsuario[]           @relation("SesionUsuarioUsuario")
@@ -73,6 +78,7 @@ model Usuario {
   invitaciones_emitidas        InvitacionUsuario[]       @relation("InvitacionAdministrador")
   identidades                  IdentidadAcceso[]         @relation("IdentidadAccesoUsuario")
 
+  @@index([id_supervisor])
   @@index([id_rol])
   @@map("usuario")
 }
@@ -89,6 +95,8 @@ model InvitacionUsuario {
   vence_en              DateTime? @db.Timestamptz(3)
   activada_en           DateTime? @db.Timestamptz(3)
   ultimo_error          String?
+  correo_anterior_pendiente String?
+  requiere_correo_exacto Boolean @default(false)
   creada_en             DateTime  @default(now()) @db.Timestamptz(3)
   actualizada_en        DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
 
@@ -250,6 +258,7 @@ model VersionEtiqueta {
 }
 
 model RecursoMultimedia {
+  entrega_proveedor      String   @default("upload")
   id_recurso_multimedia  String   @id @default(uuid()) @db.Uuid
   id_usuario_registrador String   @db.Uuid
   tipo                   String
@@ -436,7 +445,17 @@ model ConfiguracionPortal {
   id_configuracion_portal Int      @id @db.SmallInt
   nombre_portal           String
   lema                    String?
-  zona_horaria            String   @default("America/Guayaquil")
+  logo_url                String?
+  favicon_url             String?
+  descripcion_institucional String?
+  correo_contacto         String?
+  telefono_contacto       String?
+  politica_privacidad     String?
+  terminos_condiciones    String?
+  idioma                  String @default("es-PE")
+  pais                    String @default("PE")
+  zona_horaria            String   @default("America/Lima")
+  sugerir_publicidad      Boolean  @default(false)
   id_usuario_actualizador String   @db.Uuid
   actualizada_en          DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
@@ -444,6 +463,12 @@ model ConfiguracionPortal {
   enlaces_sociales EnlaceSocial[] @relation("EnlaceSocialConfiguracion")
 
   @@map("configuracion_portal")
+}
+
+model LimpiezaInstitucional {
+  identificador_externo String @id
+  intentar_desde DateTime @db.Timestamptz(3)
+  @@map("limpieza_institucional")
 }
 
 model EnlaceSocial {
@@ -509,4 +534,69 @@ model BannerPublicitario {
   actualizador Usuario @relation("BannerPublicitarioActualizador", fields: [id_usuario_actualizador], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("banner_publicitario")
+}
+
+model CuotaMultimedia {
+  id_usuario   String              @id @db.Uuid
+  limite_bytes BigInt              @default(100000000)
+  asignada_en  DateTime            @default(now()) @db.Timestamptz(3)
+  usuario      Usuario             @relation(fields: [id_usuario], references: [id_usuario], onDelete: Cascade, onUpdate: Restrict)
+  periodos     PeriodoMultimedia[]
+
+  @@map("cuota_multimedia")
+}
+
+model PeriodoMultimedia {
+  id_periodo      String                @id @default(uuid()) @db.Uuid
+  id_usuario      String                @db.Uuid
+  inicio          DateTime              @db.Timestamptz(3)
+  fin             DateTime              @db.Timestamptz(3)
+  consumo_bytes   BigInt                @default(0)
+  reservado_bytes BigInt                @default(0)
+  cuota           CuotaMultimedia       @relation(fields: [id_usuario], references: [id_usuario], onDelete: Cascade, onUpdate: Restrict)
+  operaciones     OperacionMultimedia[]
+
+  @@unique([id_usuario, inicio])
+  @@map("periodo_multimedia")
+}
+
+model OperacionMultimedia {
+  id_operacion          String             @id @db.Uuid
+  id_usuario            String             @db.Uuid
+  id_periodo            String?            @db.Uuid
+  id_recurso            String?            @db.Uuid
+  tipo                  String
+  estado                String
+  bytes                 BigInt
+  huella                String?
+  identificador_externo String
+  espacio_proveedor     String
+  entrega_proveedor     String             @default("authenticated")
+  vence_en              DateTime           @db.Timestamptz(3)
+  creada_en             DateTime           @default(now()) @db.Timestamptz(3)
+  actualizada_en        DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+  usuario               Usuario            @relation(fields: [id_usuario], references: [id_usuario], onDelete: Restrict, onUpdate: Restrict)
+  periodo               PeriodoMultimedia? @relation(fields: [id_periodo], references: [id_periodo], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tipo, id_recurso])
+  @@index([estado, vence_en])
+  @@index([id_usuario, creada_en])
+  @@map("operacion_multimedia")
+}
+
+model EspacioPublicitario {
+  ubicacion       String @id
+  modalidad       String @default("propia")
+  adsense_cliente String?
+  adsense_unidad  String?
+
+  @@map("espacio_publicitario")
+}
+
+model LimpiezaBanner {
+  identificador_externo String   @id
+  intentar_desde        DateTime @db.Timestamptz(3)
+
+  @@index([intentar_desde])
+  @@map("limpieza_banner")
 }

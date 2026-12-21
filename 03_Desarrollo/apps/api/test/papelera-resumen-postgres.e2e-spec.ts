@@ -42,6 +42,7 @@ conPostgres('Resumen global y Papelera del Editor', () => {
     });
   const limpiar = async () => {
     const noticia = { id_usuario_editor: { in: editores } };
+    await prisma.notificacion.deleteMany({ where: { noticia } });
     await prisma.solicitudEditorial.deleteMany({ where: { noticia } });
     await prisma.eventoHistorial.deleteMany({
       where: { OR: [{ noticia }, { id_usuario_actor: { in: editores } }] },
@@ -165,6 +166,34 @@ conPostgres('Resumen global y Papelera del Editor', () => {
     expect(b.body.resumen).toEqual(a.body.resumen);
     expect(b.body.total).toBe(6);
     expect(b.body.elementos).toHaveLength(2);
+  });
+  it('limita diez borradores en Papelera por Editor, pero no los cerrados ni otros editores', async () => {
+    for (let i = 0; i < 9; i++) {
+      const n = await crear();
+      await retirar(n).expect(200);
+    }
+    const decimo = await crear('devuelta');
+    await retirar(decimo).expect(200);
+    await retirar(decimo).expect(200);
+    const extra = await crear();
+    await retirar(extra).expect(409);
+    const cerrado = await crear('cerrada');
+    await retirar(cerrado).expect(200);
+    const otro = await crear('borrador', 'sin_publicar', 1);
+    await retirar(otro, 'otro').expect(200);
+    const respuestas = await get('/papelera').expect(200);
+    expect(respuestas.body.total).toBe(11);
+  });
+  it('serializa envíos concurrentes para no superar el cupo de Papelera', async () => {
+    for (let i = 0; i < 9; i++) {
+      const n = await crear();
+      await retirar(n).expect(200);
+    }
+    const uno = await crear(),
+      dos = await crear();
+    const resultados = await Promise.all([retirar(uno), retirar(dos)]);
+    expect(resultados.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await get('/papelera').expect(200)).body.total).toBe(10);
   });
   it('retira, conserva contenido e historial y no duplica el evento al repetir o concurrir', async () => {
     const n = await crear();
@@ -367,7 +396,7 @@ conPostgres('Resumen global y Papelera del Editor', () => {
       where: { id_elemento: n.id_noticia },
     });
     expect(
-      eventos.some((e) => e.accion === 'borrador_eliminado_definitivamente'),
+      eventos.some((e) => e.accion === 'noticia_eliminada_definitivamente'),
     ).toBe(true);
     expect(
       eventos.every(
@@ -376,7 +405,7 @@ conPostgres('Resumen global y Papelera del Editor', () => {
     ).toBe(true);
     await confirmar(n, 'Tema de prueba', 'editor', true).expect(404);
   });
-  it('conserva temas con historial de envío incluso si el estado actual parece borrador', async () => {
+  it('elimina el contenido editorial y conserva solo la auditoría mínima', async () => {
     const n = await crear();
     await prisma.eventoHistorial.create({
       data: {
@@ -391,9 +420,9 @@ conPostgres('Resumen global y Papelera del Editor', () => {
     expect(
       (await get('/papelera').expect(200)).body.elementos[0]
         .puede_eliminar_definitivamente,
-    ).toBe(false);
-    await confirmar(n, 'Tema de prueba', 'editor', true).expect(409);
-    await get('/papelera/' + n.id_noticia).expect(200);
+    ).toBe(true);
+    await confirmar(n, 'Tema de prueba', 'editor', true).expect(200);
+    await get('/papelera/' + n.id_noticia).expect(404);
   });
   it('restaurar y eliminar exigen propiedad y rol Editor', async () => {
     const n = await crear();

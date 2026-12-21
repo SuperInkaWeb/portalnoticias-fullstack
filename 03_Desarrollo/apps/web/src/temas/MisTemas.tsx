@@ -1,3 +1,5 @@
+import { ZONA_HORARIA_NEGOCIO } from "../zona-horaria";
+import { IndicadorActualizacion } from "../editorial/IndicadorActualizacion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { consultarTemas, ErrorTemas } from "./api-temas";
@@ -12,6 +14,7 @@ import {
 import type { Tema } from "./api-temas";
 import { IconoAccion } from "./IconoAccion";
 import { Ayuda } from "../editorial/Ayuda";
+import { ImportacionInstitucional } from "../editorial/ImportacionInstitucional";
 
 const inicial: ConsultaTemas = { buscar: "", estado: "", pagina: 1, limite: 5 };
 const formatos = {
@@ -26,7 +29,8 @@ const publicaciones: Record<string, string> = {
   programada: "Programada",
   despublicada: "Despublicada",
 };
-const fecha = new Intl.DateTimeFormat("es-EC", {
+const fecha = new Intl.DateTimeFormat("es-PE", {
+  timeZone: ZONA_HORARIA_NEGOCIO,
   dateStyle: "medium",
   timeStyle: "short",
 });
@@ -41,8 +45,10 @@ export function MisTemas({
   actividad,
   accesoRechazado,
   papelera = false,
+  administracion = false,
 }: {
   papelera?: boolean;
+  administracion?: boolean;
   actividad: () => void;
   accesoRechazado: () => void;
 }) {
@@ -89,8 +95,10 @@ export function MisTemas({
     try {
       await apiEditorial(
         accionPapelera === "eliminar"
-          ? "noticias/papelera/" + porRetirar.id_noticia
-          : "noticias/" +
+          ? (administracion
+              ? "administracion/noticias/papelera/"
+              : "noticias/papelera/") + porRetirar.id_noticia
+          : (administracion ? "administracion/noticias/" : "noticias/") +
               porRetirar.id_noticia +
               (accionPapelera === "restaurar" ? "/restaurar" : "/papelera"),
         c.signal,
@@ -106,7 +114,7 @@ export function MisTemas({
         accionPapelera === "restaurar"
           ? "Tema restaurado. Ya puedes retomarlo desde Mis temas; no se ha publicado."
           : accionPapelera === "eliminar"
-            ? "Borrador eliminado definitivamente. Sus imágenes reutilizables permanecen en la biblioteca."
+            ? "Noticia eliminada definitivamente. Sus imágenes reutilizables permanecen en la biblioteca."
             : "Tema enviado a Papelera. Puedes restaurarlo desde ese espacio.",
       );
       enfocarResultados.current = true;
@@ -122,13 +130,14 @@ export function MisTemas({
       if (!c.signal.aborted) setRetirando(false);
     }
   }
+  const ambitoMostrado = useRef(papelera);
   const peticion = useRef<AbortController | null>(null);
   const resumen = useRef<HTMLParagraphElement>(null);
   const enfocarResultados = useRef(false);
 
   useLayoutEffect(() => {
     if (pagina && enfocarResultados.current) {
-      resumen.current?.focus();
+      resumen.current?.focus({ preventScroll: true });
       enfocarResultados.current = false;
     }
   }, [pagina]);
@@ -138,8 +147,11 @@ export function MisTemas({
     peticion.current = controlador;
     setCargando(true);
     setError(false);
-    setPagina(null);
-    void consultarTemas(consulta, controlador.signal, papelera)
+    if (ambitoMostrado.current !== papelera) {
+      setPagina(null);
+      ambitoMostrado.current = papelera;
+    }
+    void consultarTemas(consulta, controlador.signal, papelera, administracion)
       .then((resultado) => {
         if (controlador.signal.aborted) return;
         // Otro proceso puede retirar un tema mientras el Editor consulta una página.
@@ -162,7 +174,14 @@ export function MisTemas({
           setCargando(false);
       });
     return () => controlador.abort();
-  }, [consulta, revision, actividad, accesoRechazado, papelera]);
+  }, [
+    consulta,
+    revision,
+    actividad,
+    accesoRechazado,
+    papelera,
+    administracion,
+  ]);
 
   function aplicar(evento: FormEvent) {
     evento.preventDefault();
@@ -188,12 +207,24 @@ export function MisTemas({
     <section className="mis-temas" aria-labelledby="titulo-temas">
       <div className="titulo-temas">
         <div>
-          <span className="etiqueta">Espacio del Editor</span>
-          <h1 id="titulo-temas">{papelera ? "Papelera" : "Mis temas"}</h1>
+          <span className="etiqueta">
+            {administracion
+              ? "Administración de publicaciones"
+              : "Espacio del Editor"}
+          </span>
+          <h1 id="titulo-temas">
+            {papelera
+              ? "Papelera"
+              : administracion
+                ? "Publicaciones de todos los equipos"
+                : "Mis temas"}
+          </h1>
           <p>
             {papelera
-              ? "Consulta o restaura los temas que retiraste de Mis temas. Solo puedes eliminar definitivamente los borradores nunca enviados a revisión; los temas con historial editorial se conservan."
-              : "Consulta tus temas y sigue su estado de revisión."}
+              ? "Consulta los temas retirados. Puedes eliminar definitivamente una noticia sin actividad pendiente: se borra el contenido y se registra quién la eliminó y cuándo."
+              : administracion
+                ? "Consulta las noticias de todos los equipos. Retíralas de publicación antes de enviarlas a Papelera."
+                : "Consulta tus temas y sigue su estado de revisión."}
           </p>
         </div>
         <div className="acciones-cabecera-temas">
@@ -204,19 +235,26 @@ export function MisTemas({
           >
             Actualizar
           </button>
-          {!papelera && (
+          {!papelera && !administracion && (
             <a className="boton-principal" href="#nueva-noticia">
               Nueva noticia
             </a>
           )}
         </div>
       </div>
+      {administracion && !papelera && (
+        <ImportacionInstitucional
+          actividad={actividad}
+          accesoRechazado={accesoRechazado}
+          completar={() => setRevision((v) => v + 1)}
+        />
+      )}
       {avisoOperacion && (
         <p className="aviso-operacion-papelera" role="status">
           {avisoOperacion}
         </p>
       )}
-      {!papelera && pagina?.resumen && (
+      {!papelera && !administracion && pagina?.resumen && (
         <section
           className="resumen-jornada"
           aria-label="Resumen de todos mis temas"
@@ -261,7 +299,7 @@ export function MisTemas({
       )}
       <form
         className="filtros-temas"
-        aria-label={papelera ? "Filtrar Papelera" : "Filtrar mis temas"}
+        aria-label={papelera ? "Filtrar Papelera" : administracion ? "Filtrar publicaciones" : "Filtrar mis temas"}
         onSubmit={aplicar}
       >
         <div className="campo-temas">
@@ -283,8 +321,12 @@ export function MisTemas({
             onChange={(e) => setEstado(e.target.value as EstadoTrabajo)}
           >
             <option value="">Todos los estados</option>
-            <option value="borrador">Borrador</option>
-            <option value="devuelta">Devuelta</option>
+            {!administracion && (
+              <>
+                <option value="borrador">Borrador</option>
+                <option value="devuelta">Devuelta</option>
+              </>
+            )}
             <option value="pendiente_aprobacion">
               Pendiente de aprobación
             </option>
@@ -325,12 +367,10 @@ export function MisTemas({
           </select>
         </div>
       </div>
-      {cargando && (
-        <p className="cargando" role="status">
-          <span className="indicador-carga" />
-          Cargando tus temas…
-        </p>
-      )}
+      <IndicadorActualizacion
+        cargando={cargando}
+        mensaje={pagina ? "Actualizando tus temas…" : "Cargando tus temas…"}
+      />
       {error && (
         <div className="error-temas" role="alert">
           <p>
@@ -362,43 +402,68 @@ export function MisTemas({
             <Ayuda
               nombre={
                 papelera
-                  ? "¿Cómo funciona la Papelera?"
-                  : "¿Qué significa cada estado?"
+                  ? administracion ? "¿Cómo funciona la Papelera de publicaciones?" : "¿Cómo funciona la Papelera?"
+                  : administracion ? "¿Cómo administrar las publicaciones?" : "¿Qué significa cada estado?"
               }
             >
               {papelera ? (
                 <>
                   <p>
-                    La Papelera reúne los temas que retiraste de Mis temas. No
-                    son visibles en el portal público y conservan su contenido,
-                    estados, imágenes e historial.
+                    {administracion
+                      ? "La Papelera de publicaciones reúne los temas retirados de los equipos que están disponibles para administración. Puedes consultar y eliminar definitivamente los temas elegibles."
+                      : "La Papelera reúne los temas que retiraste de Mis temas."} Los temas conservan su contenido, estados, imágenes e historial fuera del portal público.
                   </p>
                   <dl>
                     <dt>Consultar</dt>
                     <dd>
                       Abre el contenido conservado y su historial sin editarlo.
                     </dd>
-                    <dt>Restaurar</dt>
+                    {!administracion && (
+                      <>
+                        {" "}
+                        <dt>Restaurar</dt>
+                        <dd>
+                          Devuelve el tema a Mis temas sin publicarlo ni
+                          reactivar horarios. Necesitas un cupo entre tus cinco
+                          borradores activos. Si la versión estaba cerrada, se
+                          prepara un nuevo borrador y se conserva la anterior.
+                        </dd>
+                      </>
+                    )}{" "}
+                    <dt>Capacidad de Papelera</dt>
                     <dd>
-                      Devuelve el tema a Mis temas sin publicarlo ni reactivar
-                      horarios. Necesitas un cupo entre tus cinco borradores
-                      activos. Si la versión estaba cerrada, se prepara un nuevo
-                      borrador y se conserva la anterior.
+                      Cada Editor puede tener hasta diez temas en Borrador o
+                      Devuelta en Papelera. Los temas Cerrados no tienen límite.
+                      {administracion ? " Los temas elegibles pueden eliminarse definitivamente." : " Restaura o elimina uno para liberar un cupo."}
                     </dd>
                     <dt>Eliminar definitivamente</dt>
                     <dd>
-                      Solo se permite en borradores nunca enviados a revisión.
-                      No se puede deshacer. Se conserva la auditoría y las
-                      imágenes reutilizables de la biblioteca. Los temas con
-                      historial editorial no se eliminan.
+                      Se permite tras enviar la noticia a Papelera, siempre que
+                      no esté publicada, programada ni pendiente de revisión. No
+                      se puede deshacer. Se conserva la auditoría y las imágenes
+                      reutilizables de la biblioteca. Los temas con actividad
+                      editorial pendiente no se eliminan.
                     </dd>
                     <dt>Confirmación por título</dt>
                     <dd>
-                      Escribe exactamente el título del tema para restaurar o
-                      eliminar. Si cambió la versión o se ocupa el último cupo,
-                      actualiza el listado antes de intentarlo otra vez.
+                      Escribe exactamente el título del tema para {administracion ? "eliminar" : "restaurar o eliminar"}. Si cambió la versión, actualiza el listado antes de intentarlo otra vez.
                     </dd>
                   </dl>
+                </>
+              ) : administracion ? (
+                <>
+                  <p>Consulta las publicaciones y versiones enviadas a revisión de todos los equipos. Las versiones en preparación del Editor permanecen en su espacio.</p>
+                  <dl>
+                    <dt>Pendiente de aprobación</dt>
+                    <dd>Abre la noticia para consultar el contenido enviado y registrar una decisión editorial.</dd>
+                    <dt>Cerrada</dt>
+                    <dd>Versión aprobada. El estado de publicación indica si está programada, visible, retirada o expirada.</dd>
+                    <dt>Publicación vigente</dt>
+                    <dd>Desde el detalle puedes retirar una noticia publicada y registrar el motivo.</dd>
+                    <dt>Papelera</dt>
+                    <dd>Los temas que ya no están publicados ni programados y que no tienen revisión pendiente pueden enviarse a Papelera cuando la acción esté habilitada.</dd>
+                  </dl>
+                  <p>Busca por título y filtra los estados disponibles. Los datos del Editor y Supervisor identifican el equipo responsable.</p>
                 </>
               ) : (
                 <>
@@ -458,8 +523,11 @@ export function MisTemas({
                             <strong className="titulo-registro-tema">
                               <a
                                 href={
-                                  (papelera ? "#papelera/" : "#noticia/") +
-                                  tema.id_noticia
+                                  (administracion
+                                    ? "#revision/"
+                                    : papelera
+                                      ? "#papelera/"
+                                      : "#noticia/") + tema.id_noticia
                                 }
                               >
                                 {version?.titulo ?? "Sin título disponible"}
@@ -470,7 +538,18 @@ export function MisTemas({
                                 {version.resumen_breve}
                               </p>
                             )}
+                            {administracion && (
+                              <small>
+                                Editor:{" "}
+                                {tema.editor?.nombre_usuario ??
+                                  "Sin identificar"}{" "}
+                                · Supervisor:{" "}
+                                {tema.editor?.supervisor_asignado
+                                  ?.nombre_usuario ?? "Sin asignar"}
+                              </small>
+                            )}
                             <span className="publicacion-tema">
+                              <strong>Publicación: </strong>
                               {publicaciones[tema.estado_publicacion] ??
                                 tema.estado_publicacion.replaceAll("_", " ")}
                               {version && <> · Versión {version.numero}</>}
@@ -478,8 +557,11 @@ export function MisTemas({
                             <a
                               className="enlace-previa-tema"
                               href={
-                                (papelera ? "#papelera/" : "#vista-previa/") +
-                                tema.id_noticia
+                                (administracion
+                                  ? "#revision/"
+                                  : papelera
+                                    ? "#papelera/"
+                                    : "#vista-previa/") + tema.id_noticia
                               }
                             >
                               {papelera
@@ -522,12 +604,16 @@ export function MisTemas({
                               <a
                                 className="accion-tabla"
                                 href={
-                                  (papelera ? "#papelera/" : "#noticia/") +
-                                  tema.id_noticia
+                                  (administracion
+                                    ? "#revision/"
+                                    : papelera
+                                      ? "#papelera/"
+                                      : "#noticia/") + tema.id_noticia
                                 }
                               >
                                 <IconoAccion
                                   tipo={
+                                    administracion ||
                                     papelera ||
                                     !["borrador", "devuelta"].includes(
                                       version?.estado_trabajo ?? "",
@@ -536,7 +622,7 @@ export function MisTemas({
                                       : "editar"
                                   }
                                 />
-                                {papelera
+                                {administracion || papelera
                                   ? "Consultar"
                                   : version?.estado_trabajo === "devuelta"
                                     ? "Corregir"
@@ -570,20 +656,22 @@ export function MisTemas({
                                 )}
                               {papelera && (
                                 <>
-                                  <button
-                                    type="button"
-                                    className="accion-tabla"
-                                    onClick={(e) => {
-                                      botonRetiro.current = e.currentTarget;
-                                      setAccionPapelera("restaurar");
-                                      setConfirmacionTitulo("");
-                                      setErrorRetiro("");
-                                      setPorRetirar(tema);
-                                    }}
-                                  >
-                                    <IconoAccion tipo="restaurar" />
-                                    Restaurar
-                                  </button>
+                                  {!administracion && (
+                                    <button
+                                      type="button"
+                                      className="accion-tabla"
+                                      onClick={(e) => {
+                                        botonRetiro.current = e.currentTarget;
+                                        setAccionPapelera("restaurar");
+                                        setConfirmacionTitulo("");
+                                        setErrorRetiro("");
+                                        setPorRetirar(tema);
+                                      }}
+                                    >
+                                      <IconoAccion tipo="restaurar" />
+                                      Restaurar
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="accion-tabla"
@@ -594,7 +682,7 @@ export function MisTemas({
                                     title={
                                       tema.puede_eliminar_definitivamente
                                         ? "Eliminar este borrador definitivamente"
-                                        : "Se conserva porque tiene historial editorial"
+                                        : "No se puede eliminar mientras tenga actividad pendiente"
                                     }
                                     onClick={(e) => {
                                       botonRetiro.current = e.currentTarget;
@@ -702,7 +790,7 @@ export function MisTemas({
           {accionPapelera === "restaurar"
             ? "Volverá a Mis temas sin publicarse ni reactivar horarios. Si su última versión estaba cerrada, se preparará un nuevo borrador conservando la versión anterior. Se necesita un cupo disponible entre tus cinco borradores activos."
             : accionPapelera === "eliminar"
-              ? "Esta acción no se puede deshacer. Se eliminarán el borrador y sus versiones; se conservará un registro de auditoría. Las imágenes reutilizables seguirán en la biblioteca."
+              ? "Esta acción no se puede deshacer. Se eliminarán la noticia, sus versiones y las copias editoriales; se conservará un registro de auditoría. Las imágenes reutilizables seguirán en la biblioteca."
               : "Dejará de aparecer en Mis temas. El contenido, las imágenes, los estados y el historial se conservarán en Papelera, desde donde podrás restaurarlo."}
         </p>
         <label
@@ -711,8 +799,8 @@ export function MisTemas({
         >
           Escribe el título exacto para confirmar
           <input
-            autoFocus
             id="confirmar-titulo-papelera"
+            aria-describedby={errorRetiro ? "error-confirmacion-papelera" : undefined}
             autoComplete="off"
             maxLength={140}
             value={confirmacionTitulo}
@@ -720,11 +808,12 @@ export function MisTemas({
             onChange={(e) => setConfirmacionTitulo(e.target.value)}
           />
         </label>
-        {errorRetiro && <p role="alert">{errorRetiro}</p>}
+        {errorRetiro && <p role="alert" id="error-confirmacion-papelera">{errorRetiro}</p>}
         <div className="acciones-cabecera-temas">
           <button
             type="button"
             className="boton-secundario"
+            autoFocus
             disabled={retirando}
             onClick={cerrarRetiro}
           >
@@ -732,7 +821,7 @@ export function MisTemas({
           </button>
           <button
             type="button"
-            className="boton-principal"
+            className={"boton-principal" + (accionPapelera !== "restaurar" ? " boton-peligro" : "")}
             disabled={
               retirando ||
               !porRetirar ||

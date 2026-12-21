@@ -6,12 +6,16 @@ const trazos: Record<string, string> = {
   temas:
     "M8 3h7l4 4v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM14 3v5h5M9 12h7M9 16h5M3 8v10",
   nueva: "M12 6v12M6 12h12",
+  almacenamiento: "M4 6c0-2 3.6-3 8-3s8 1 8 3-3.6 3-8 3-8-1-8-3ZM4 6v12c0 2 3.6 3 8 3s8-1 8-3V6M4 12c0 2 3.6 3 8 3s8-1 8-3",
   imagenes:
     "M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM4 17l5-5a2 2 0 0 1 3 0l3 3 2-2a2 2 0 0 1 3 0M8 8h.01",
   revision:
     "M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M10 2h4a1 1 0 0 1 1 1v3H9V3a1 1 0 0 1 1-1ZM8 14l3 3 5-6",
   usuarios:
     "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  publicidad: "M4 5h16v14H4zM7 9h10M7 13h6M7 16h3",
+  perfil: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21v-2a8 8 0 0 1 16 0v2",
+  avisos: "M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10 20a2 2 0 0 0 4 0",
   catalogos:
     "M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM16 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM5 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2ZM16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Z",
   publico:
@@ -89,7 +93,6 @@ export function Dashboard({ rol }: { rol: Rol }) {
   return (
     <section className="dashboard-panel" aria-labelledby="titulo-dashboard">
       <h2 id="titulo-dashboard">Tu jornada</h2>
-      <p>¿Por dónde quieres continuar?</p>
       <div className="accesos-dashboard">
         {accesos.map(([icono, titulo, descripcion, href]) => (
           <a href={href} key={href}>

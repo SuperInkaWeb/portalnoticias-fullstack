@@ -1,3 +1,7 @@
+import { PublicidadPublica } from "../publicidad/PublicidadPublica";
+import { ConfiguracionPublicaContext, LogoPortal, useConfiguracionPublica } from "../configuracion/publica";
+import { IconoRed } from "../configuracion/IconoRed";
+import { DESFASE_LIMA, MILISEGUNDOS_DIA } from "../zona-horaria";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { App } from "../App";
@@ -57,7 +61,7 @@ type Filtros = {
   desde: string;
   hasta: string;
 };
-function fechaEcuador(valor: string | null, fin = false) {
+function fechaLima(valor: string | null, fin = false) {
   if (!valor) return "";
   const instante = Date.parse(valor);
   return Number.isFinite(instante)
@@ -76,8 +80,8 @@ function filtrosRuta(ruta: string) {
     periodo:
       q.get("periodo") ??
       (q.has("desde") || q.has("hasta") ? "personalizado" : ""),
-    desde: fechaEcuador(q.get("desde")),
-    hasta: fechaEcuador(q.get("hasta"), true),
+    desde: fechaLima(q.get("desde")),
+    hasta: fechaLima(q.get("hasta"), true),
   };
 }
 function consultaPublica(f: Filtros, pagina = 1) {
@@ -89,18 +93,24 @@ function consultaPublica(f: Filtros, pagina = 1) {
   if (f.periodo && f.periodo !== "personalizado") q.set("periodo", f.periodo);
   if (f.periodo === "personalizado") {
     if (f.desde)
-      q.set("desde", new Date(f.desde + "T00:00:00-05:00").toISOString());
+      q.set(
+        "desde",
+        new Date(f.desde + ("T00:00:00" + DESFASE_LIMA)).toISOString(),
+      );
     if (f.hasta)
       q.set(
         "hasta",
         new Date(
-          new Date(f.hasta + "T00:00:00-05:00").getTime() + 86400000,
+          new Date(f.hasta + ("T00:00:00" + DESFASE_LIMA)).getTime() +
+            MILISEGUNDOS_DIA,
         ).toISOString(),
       );
   }
   return q.toString();
 }
 function PortalPublico({ ruta }: { ruta: string }) {
+  const configuracion = useConfiguracionPublica();
+  const legal = ruta === '#publico/privacidad' ? 'privacidad' : ruta === '#publico/terminos' ? 'terminos' : null;
   const slug = ruta
     .split("?")[0]
     .match(/^#publico\/noticia\/([a-z0-9-]+)$/)?.[1];
@@ -108,8 +118,22 @@ function PortalPublico({ ruta }: { ruta: string }) {
   const detalle = ruta.startsWith("#publico/noticia/");
   const esInicio = !ruta || ruta === "#";
   const listadoValido = /^#publico(?:\/buscar)?(?:\?[^#]*)?$/.test(ruta);
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  const menu = useRef<HTMLButtonElement>(null);
   const principal = useRef<HTMLElement>(null);
   useEffect(() => {
+    if (!menuAbierto) return;
+    function cerrarConEscape(e: KeyboardEvent) {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setMenuAbierto(false);
+      menu.current?.focus();
+    }
+    document.addEventListener("keydown", cerrarConEscape);
+    return () => document.removeEventListener("keydown", cerrarConEscape);
+  }, [menuAbierto]);
+  useEffect(() => {
+    setMenuAbierto(false);
     if (ruta.startsWith("#publico/buscar"))
       principal.current
         ?.querySelector<HTMLInputElement>('input[type="search"]')
@@ -118,7 +142,7 @@ function PortalPublico({ ruta }: { ruta: string }) {
     window.scrollTo(0, 0);
   }, [ruta]);
   return (
-    <div className="portal-publico">
+    <ConfiguracionPublicaContext.Provider value={configuracion}><div className="portal-publico">
       <a
         href="#contenido-publico"
         className="saltar"
@@ -130,63 +154,81 @@ function PortalPublico({ ruta }: { ruta: string }) {
         Ir al contenido
       </a>
       <header className="cabecera-publica">
+        <span className="edicion-publica">Edición de hoy · Perú</span>
         <a className="marca-publica" href="/">
-          <span className="sello-publico" aria-hidden="true">
-            PN
-          </span>
+          <LogoPortal url={configuracion.logo_url} />
           <span>
-            Portal de Noticias<small>Historias para nuestra comunidad</small>
+            {configuracion.nombre_portal}<small>{configuracion.lema}</small>
           </span>
         </a>
-        <nav aria-label="Noticias públicas" className="navegacion-publica">
-          <a href="/">Portada</a>
-          <a href="#publico">Todas las noticias</a>
-          <a href="#publico/buscar">Buscar</a>
-        </nav>
-        <a className="ingreso-publico" href="#personal">
+        <a className="boton-secundario ingreso-publico" href="#personal">
           Ingreso del personal <span aria-hidden="true">↗</span>
         </a>
+        <button ref={menu} type="button" className="boton-secundario alternar-menu-publico"
+          aria-expanded={menuAbierto} aria-controls="menu-publico"
+          onClick={() => setMenuAbierto(!menuAbierto)}>Menú</button>
+        <nav id="menu-publico" aria-label="Menú público" className="menu-publico" hidden={!menuAbierto}>
+          <a href="#publico" onClick={() => setMenuAbierto(false)}>Todas las noticias</a>
+          <a href="#personal">Ingreso del personal</a>
+        </nav>
       </header>
-      {(esInicio || listadoValido || !!slug) && (
-        <SeccionesPublicas ruta={ruta} />
-      )}
+      <div className="barra-publica">
+        <nav aria-label="Noticias públicas" className="navegacion-publica">
+          <a href="/" aria-current={esInicio ? "page" : undefined}>Portada</a>
+          <a href="#publico" aria-current={ruta === "#publico" ? "page" : undefined}>Todas las noticias</a>
+          <a href="#publico/buscar" aria-current={ruta.startsWith("#publico/buscar") ? "page" : undefined}>Buscar</a>
+        </nav>
+        {(esInicio || listadoValido || !!slug) && <SeccionesPublicas ruta={ruta} />}
+      </div>
       <main ref={principal} id="contenido-publico" tabIndex={-1}>
-        {detalle ? (
-          <LecturaPublica
-            key={slug ?? ruta}
-            slug={slug ?? ""}
-            volver={"#publico?" + consulta}
-          />
-        ) : esInicio ? (
-          <InicioPublico />
-        ) : listadoValido ? (
-          <ListadoPublico key={ruta} ruta={ruta} />
-        ) : (
-          <RutaPublicaInvalida />
-        )}
+        <PublicidadPublica
+          ruta={ruta}
+          habilitado={esInicio || listadoValido || !!slug}
+          sugerir={configuracion.sugerir_publicidad}
+        >
+          {legal ? (
+            <PaginaLegal titulo={legal === 'privacidad' ? 'Política de privacidad' : 'Términos y condiciones'} texto={legal === 'privacidad' ? configuracion.politica_privacidad : configuracion.terminos_condiciones} />
+          ) : detalle ? (
+            <LecturaPublica
+              key={slug ?? ruta}
+              slug={slug ?? ""}
+              volver={"#publico?" + consulta}
+            />
+          ) : esInicio ? (
+            <InicioPublico />
+          ) : listadoValido ? (
+            <ListadoPublico key={ruta} ruta={ruta} />
+          ) : (
+            <RutaPublicaInvalida />
+          )}
+        </PublicidadPublica>
       </main>
       <footer className="pie-publico">
-        <a href="/">Portal de Noticias</a>
-        <span>Información y voces de la comunidad.</span>
+        <a className="marca-pie-publico" href="/">{configuracion.nombre_portal}</a>
+        <p>{configuracion.descripcion_institucional || 'Información y voces de la comunidad.'}</p>
+        <nav aria-label="Contacto e información legal">
+        {configuracion.correo_contacto && <a href={'mailto:' + configuracion.correo_contacto}>{configuracion.correo_contacto}</a>}
+        {configuracion.telefono_contacto && <a href={'tel:' + configuracion.telefono_contacto.replace(/[^+\d]/g, '')}>{configuracion.telefono_contacto}</a>}
+        {configuracion.enlaces_sociales.map((red, i) => {
+          const tieneIcono = !!red.icono && red.icono !== "generico";
+          return <a className={tieneIcono ? "red-social-publica" : undefined} key={i} href={red.url} target="_blank" rel="noopener noreferrer" aria-label={red.titulo} title={red.titulo}>{tieneIcono ? <IconoRed icono={red.icono} /> : red.titulo}</a>;
+        })}
+        <a href="#publico/privacidad">Política de privacidad</a><a href="#publico/terminos">Términos y condiciones</a>
+        </nav>
       </footer>
-    </div>
+    </div></ConfiguracionPublicaContext.Provider>
   );
+}
+function PaginaLegal({ titulo, texto }: { titulo: string; texto: string | null }) {
+  useMetadatosPublicos({ titulo, descripcion: titulo, noIndexar: !texto });
+  return <section><h1>{titulo}</h1><div style={{ whiteSpace: 'pre-wrap' }}>{texto || 'Contenido pendiente de configuración.'}</div></section>;
 }
 function InicioPublico() {
   useMetadatosPublicos({
     titulo: "Portada",
     descripcion: "Destacados y noticias por sección del Portal de Noticias.",
   });
-  return (
-    <section className="inicio-editorial" aria-labelledby="titulo-inicio">
-      <div className="entrada-publica entrada-portada">
-        <span className="antetitulo-publico">Edición de hoy</span>
-        <h1 id="titulo-inicio">Historias para entender el día</h1>
-        <p>Destacados y últimas publicaciones.</p>
-      </div>
-      <PortadaInicio />
-    </section>
-  );
+  return <PortadaInicio />;
 }
 function SeccionesPublicas({ ruta }: { ruta: string }) {
   const [secciones, setSecciones] = useState<
@@ -537,8 +579,7 @@ export function ListadoPublico({ ruta }: { ruta: string }) {
               />
             </label>
             <p className="ayuda-fechas-publicas">
-              Se incluyen ambos días, según la hora de Ecuador continental
-              (UTC−05:00).
+              Se incluyen ambos días, según la hora de Perú (UTC−05:00).
             </p>
           </>
         )}
@@ -843,7 +884,7 @@ export function LecturaPublica({
             </p>
             <time className="fecha-publica" dateTime={noticia.publicada_en}>
               Publicado el {mostrarFechaEditorial(noticia.publicada_en)} · hora
-              de Ecuador
+              de Perú
             </time>
             {noticia.fecha_hecho && (
               <p className="hecho-publico">

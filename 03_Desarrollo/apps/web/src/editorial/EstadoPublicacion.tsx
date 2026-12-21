@@ -37,14 +37,14 @@ export function EstadoPublicacion({ noticia }: { noticia: Noticia }) {
       {noticia.publicada_en && (
         <p>
           Publicación efectiva: {mostrarFechaEditorial(noticia.publicada_en)} ·
-          hora de Ecuador.
+          hora de Perú.
         </p>
       )}
       {noticia.retiro_programado_en && (
         <p>
           Retiro autorizado:{" "}
           {mostrarFechaEditorial(noticia.retiro_programado_en)} · hora de
-          Ecuador.
+          Perú.
         </p>
       )}
       {noticia.estado_publicacion === "publicada" &&

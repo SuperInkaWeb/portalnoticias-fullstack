@@ -14,6 +14,8 @@ import { AccesoService } from './acceso.service';
 import { CLAVE_PERMISO, permisosDelRol } from './permisos';
 import type { Permiso } from './permisos';
 
+const CLAVE_SIN_RENOVACION = 'sinRenovarActividad';
+export const SinRenovarActividad = () => SetMetadata(CLAVE_SIN_RENOVACION, true);
 export type SolicitudConCuenta = Request & {
   cuentaPortal: Awaited<ReturnType<AccesoService['consultarCuenta']>>;
 };
@@ -43,6 +45,9 @@ export class AccesoGuard implements CanActivate {
       claims.iss,
       claims.sub,
       token,
+      !this.reflector.getAllAndOverride<boolean>(CLAVE_SIN_RENOVACION, [
+        contexto.getHandler(), contexto.getClass(),
+      ]),
     );
     const permiso = this.reflector.getAllAndOverride<Permiso>(CLAVE_PERMISO, [
       contexto.getHandler(),

@@ -37,6 +37,11 @@ const acciones: Record<string, string> = {
   noticia_devuelta: "Devuelta con observaciones",
   noticia_aprobada: "Noticia aprobada",
   noticia_publicada: "Noticia publicada",
+  publicacion_institucional_inicial: "Publicación institucional inicial autorizada",
+  noticia_republicada: "Noticia republicada",
+  solicitud_editorial_creada: "Solicitud editorial enviada",
+  solicitud_editorial_resuelta: "Solicitud editorial resuelta",
+  destacado_programado_omitido: "Publicada sin destacar por posición ocupada",
   publicacion_programada: "Programación autorizada",
   noticia_expirada: "Noticia retirada por fin de vigencia",
   noticia_despublicada: "Noticia retirada por el Supervisor",
@@ -116,7 +121,7 @@ export function HistorialNoticia({
         <>
           <p>
             Acciones registradas, de la más antigua a la más reciente. Horas de
-            Ecuador continental.
+            Perú.
           </p>
           <button
             className="boton-secundario"

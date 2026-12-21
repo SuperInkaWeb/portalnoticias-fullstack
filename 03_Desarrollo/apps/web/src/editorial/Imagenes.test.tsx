@@ -42,8 +42,24 @@ beforeEach(() => {
   guardado.mockReset();
   accesoRechazado.mockReset();
   vi.stubGlobal("fetch", fetchPrueba);
-  fetchPrueba.mockResolvedValue(
-    respuesta({ pagina: 1, total: 1, total_paginas: 1, elementos: [recurso] }),
+  fetchPrueba.mockImplementation(async (url) =>
+    String(url).includes("multimedia/almacenamiento")
+      ? respuesta({
+          limite_bytes: 100000000,
+          consumo_bytes: 0,
+          reservado_bytes: 0,
+          disponible_bytes: 100000000,
+          almacenamiento_bytes: 30000,
+          cantidad_imagenes: 1,
+          inicio: "2026-12-15T00:00:00Z",
+          fin: "2027-01-14T00:00:00Z",
+        })
+      : respuesta({
+          pagina: 1,
+          total: 1,
+          total_paginas: 1,
+          elementos: [recurso],
+        }),
   );
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
@@ -113,7 +129,12 @@ describe("Biblioteca e imágenes de versiones", () => {
       }),
     );
     expect(seleccionar).toHaveBeenCalledWith(recurso);
-    expect(fetchPrueba).toHaveBeenCalledTimes(1);
+    expect(fetchPrueba).toHaveBeenCalledTimes(2);
+    expect(
+      fetchPrueba.mock.calls.every(
+        ([url]) => !String(url).endsWith("/multimedia/imagenes"),
+      ),
+    ).toBe(true);
   });
   it("abre el mismo modal de carga desde la biblioteca", async () => {
     render(

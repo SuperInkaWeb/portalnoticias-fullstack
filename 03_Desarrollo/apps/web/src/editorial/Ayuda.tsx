@@ -15,6 +15,7 @@ export function Ayuda({
         className="icono-ayuda"
         type="button"
         aria-label={nombre}
+        aria-haspopup="dialog"
         onClick={() => dialogo.current?.showModal()}
       >
         ?

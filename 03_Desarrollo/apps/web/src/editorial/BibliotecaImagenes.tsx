@@ -1,3 +1,6 @@
+import { DatosAlmacenamiento, type SaldoImagenes } from "./Almacenamiento";
+import { portadaCompatible } from "./validacion-imagen";
+import { Ayuda } from "./Ayuda";
 import { useEffect, useRef, useState } from "react";
 import { apiEditorial, esErrorAcceso, mensajeError } from "./api-editorial";
 import type { ContextoEditorial, Recurso } from "./modelos";
@@ -15,6 +18,8 @@ export function BibliotecaImagenes({
   accesoRechazado,
   seleccionar,
 }: ContextoEditorial & { seleccionar?: (recurso: Recurso) => void }) {
+  const [saldo, setSaldo] = useState<SaldoImagenes | null>(null);
+  const [eliminar, setEliminar] = useState<Recurso | null>(null);
   const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<PaginaImagenes | null>(null);
   const [revision, setRevision] = useState(0);
@@ -27,6 +32,14 @@ export function BibliotecaImagenes({
     const c = new AbortController();
     setCargando(true);
     setError("");
+    void apiEditorial<SaldoImagenes>("multimedia/almacenamiento", c.signal)
+      .then(setSaldo)
+      .catch((e: unknown) => {
+        if (!c.signal.aborted) {
+          if (esErrorAcceso(e)) accesoRechazado();
+          else setError(mensajeError(e));
+        }
+      });
     void apiEditorial<PaginaImagenes>(
       "multimedia/imagenes?pagina=" + pagina + "&limite=12",
       c.signal,
@@ -61,11 +74,24 @@ export function BibliotecaImagenes({
           <span className="etiqueta">Tu biblioteca personal</span>
           <h1 id="titulo-biblioteca">Biblioteca de imágenes</h1>
           <p>
-            Consulta y reutiliza las imágenes que tú subiste, sin volver a cargar
-            el mismo archivo. Otros editores tienen su propia biblioteca.
+            Consulta y reutiliza las imágenes que tú subiste, sin volver a
+            cargar el mismo archivo. Otros editores tienen su propia biblioteca.
           </p>
         </div>
       </div>
+      {saldo && <DatosAlmacenamiento saldo={saldo} />}
+      {eliminar && (
+        <EliminarImagen
+          imagen={eliminar}
+          cerrar={() => setEliminar(null)}
+          eliminada={() => {
+            setEliminar(null);
+            setRevision((r) => r + 1);
+            setMensaje("Imagen eliminada. Almacenamiento actualizado.");
+          }}
+          accesoRechazado={accesoRechazado}
+        />
+      )}
       <div className="acciones-editoriales">
         <button
           type="button"
@@ -74,7 +100,7 @@ export function BibliotecaImagenes({
         >
           Añadir imagen
         </button>
-        <span>Prepara y revisa una copia antes de guardarla.</span>
+        <span>Guarda el archivo original, sin conversiones.</span>
       </div>
       {cargaAbierta && (
         <CargarImagen
@@ -96,7 +122,27 @@ export function BibliotecaImagenes({
         </p>
       )}
       <div className="cabecera-bloque">
-        <h2>Imágenes disponibles</h2>
+        <div className="titulo-con-ayuda">
+          <h2>Imágenes disponibles</h2>
+          <Ayuda nombre="Cómo usar tu biblioteca de imágenes">
+            <p>
+              Aquí aparecen únicamente las imágenes que tú subiste. Puedes
+              reutilizarlas en tus noticias sin cargar de nuevo el archivo.
+            </p>
+            <p>
+              Al añadir una imagen, revisa la preparación automática y registra
+              su crédito de origen. El archivo se guarda al confirmar la carga.
+            </p>
+            <p>
+              Al seleccionarla en una noticia, indica si será portada, contenido
+              o galería y completa su texto alternativo y crédito editorial.
+              Después pulsa Guardar imágenes en la noticia.
+            </p>
+            <p>
+              La biblioteca muestra el peso y si una imagen es apta para portada. Puedes eliminar un archivo cuando no esté referenciado por una noticia; si lo utilizaste durante el periodo vigente, la eliminación confirmada puede devolver cuota.
+            </p>
+          </Ayuda>
+        </div>
         <button
           type="button"
           className="boton-secundario"
@@ -137,10 +183,19 @@ export function BibliotecaImagenes({
                       : "Tamaño no disponible"}
                   </p>
                   <small>
-                    {(r.ancho_px ?? 0) >= 1200 && (r.alto_px ?? 0) >= 675
+                    {portadaCompatible(r.ancho_px, r.alto_px)
                       ? "Apta para portada"
                       : "Para contenido o galería"}
                   </small>
+                  {!seleccionar && (
+                    <button
+                      type="button"
+                      className="boton-secundario"
+                      onClick={() => setEliminar(r)}
+                    >
+                      Eliminar imagen
+                    </button>
+                  )}
                   {seleccionar && (
                     <button
                       type="button"
@@ -228,6 +283,94 @@ export function SeleccionarImagen({
         </button>
       </div>
       <BibliotecaImagenes {...contexto} seleccionar={seleccionar} />
+    </dialog>
+  );
+}
+
+function EliminarImagen({
+  imagen,
+  cerrar,
+  eliminada,
+  accesoRechazado,
+}: {
+  imagen: Recurso;
+  cerrar: () => void;
+  eliminada: () => void;
+  accesoRechazado: () => void;
+}) {
+  const d = useRef<HTMLDialogElement>(null);
+  const [confirmacion, setConfirmacion] = useState("");
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => {
+    const modal = d.current;
+    const origen = document.activeElement;
+    modal?.showModal();
+    return () => {
+      modal?.close();
+      if (origen instanceof HTMLElement) origen.focus();
+    };
+  }, []);
+  async function quitar() {
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      await apiEditorial(
+        `multimedia/imagenes/${imagen.id_recurso_multimedia}`,
+        new AbortController().signal,
+        "DELETE",
+        { confirmacion },
+      );
+      eliminada();
+    } catch (e) {
+      if (esErrorAcceso(e)) accesoRechazado();
+      else setError(mensajeError(e));
+    } finally {
+      setOcupado(false);
+    }
+  }
+  return (
+    <dialog
+      ref={d}
+      className="dialogo-catalogo"
+      aria-label="Eliminar imagen"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!ocupado) cerrar();
+      }}
+    >
+      <h2>Eliminar imagen definitivamente</h2>
+      <p>
+        Solo se permite si no está asociada a noticias, versiones o firmas. La
+        eliminación física no se puede deshacer. El saldo se devuelve únicamente
+        si corresponde al periodo actual y el proveedor confirma la eliminación.
+      </p>
+      <p>
+        Copia el identificador para confirmar:{" "}
+        <code>{imagen.id_recurso_multimedia}</code>
+      </p>
+      <label className="campo-editorial">
+        Identificador de la imagen
+        <input
+          value={confirmacion}
+          onChange={(e) => setConfirmacion(e.target.value)}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div className="acciones-editoriales">
+        <button disabled={ocupado} onClick={cerrar}>
+          Cancelar
+        </button>
+        <button
+          className="boton-principal"
+          disabled={ocupado || confirmacion !== imagen.id_recurso_multimedia}
+          onClick={() => {
+            void quitar();
+          }}
+        >
+          {ocupado ? "Eliminando…" : "Eliminar definitivamente"}
+        </button>
+      </div>
     </dialog>
   );
 }

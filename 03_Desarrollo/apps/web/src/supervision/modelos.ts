@@ -26,6 +26,7 @@ export type NoticiaSupervision = Noticia & {
   publicada_en?: string | null;
 };
 export type PaginaRevision = {
+  resumen?: Record<string, number>;
   pagina: number;
   limite: number;
   total: number;

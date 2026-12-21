@@ -1,3 +1,5 @@
+import { PrivacidadImagenesInterceptor } from './multimedia/privacidad-imagenes.interceptor';
+import { PrismaService } from './base-datos/prisma.service';
 import {
   PayloadTooLargeException,
   ValidationPipe,
@@ -29,7 +31,8 @@ export function configurarApi(app: INestApplication): void {
       (req.method === 'POST' && req.path === '/api/noticias/borradores') ||
       (req.method === 'PATCH' &&
         /^\/api\/noticias\/[a-f0-9-]{36}\/borrador\/?$/i.test(req.path));
-    if (!borrador) return next();
+    const institucional = req.method === 'POST' && /^\/api\/administracion\/importacion-institucional\/(validar|importar)\/?$/.test(req.path);
+    if (!borrador && !institucional) return next();
     leerBorrador(req, res, (error?: unknown) => {
       if (
         typeof error === 'object' &&
@@ -39,7 +42,7 @@ export function configurarApi(app: INestApplication): void {
       ) {
         return next(
           new PayloadTooLargeException(
-            'El borrador supera el máximo de 2 MB por guardado. Reduce el contenido e intenta de nuevo.',
+            institucional ? 'El manifiesto supera el máximo de 2 MB.' : 'El borrador supera el máximo de 2 MB por guardado. Reduce el contenido e intenta de nuevo.',
           ),
         );
       }
@@ -47,6 +50,9 @@ export function configurarApi(app: INestApplication): void {
     });
   });
 
+  app.useGlobalInterceptors(
+    new PrivacidadImagenesInterceptor(app.get(PrismaService)),
+  );
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,

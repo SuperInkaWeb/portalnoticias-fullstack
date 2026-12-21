@@ -2,65 +2,26 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { CargarImagen } from "./CargarImagen";
 import { respuestaEditorial as respuesta } from "./fixtures-editoriales";
-
-const peticion = vi.fn<typeof fetch>();
-const cerrar = vi.fn(),
-  guardada = vi.fn(),
-  actividad = vi.fn(),
-  accesoRechazado = vi.fn();
-const datos = {
-  original: {
-    tamano_bytes: 3_000_000,
-    ancho_px: 3200,
-    alto_px: 2400,
-    formato: "jpeg",
-  },
-  resultado: {
-    tamano_bytes: 9,
-    ancho_px: 1920,
-    alto_px: 1440,
-    formato: "webp",
-  },
-  decision: "reducida_y_comprimida",
-  aviso: null,
-  calidad: 85,
-  intentos: 1,
-  tipo: "image/webp",
-  contenido_base64: btoa("preparada"),
-  conservar_original_permitido: true,
-};
-const recurso = {
-  id_recurso_multimedia: "r1",
-  tamano_bytes: 9,
-  ancho_px: 1920,
-  alto_px: 1440,
-  credito_origen: "María Pérez",
-};
-function montar() {
-  return render(
-    <CargarImagen
-      cerrar={cerrar}
-      guardada={guardada}
-      actividad={actividad}
-      accesoRechazado={accesoRechazado}
-    />,
-  );
-}
-function elegir(
-  archivo = new File([new Uint8Array(3_000_000)], "foto.jpg", {
-    type: "image/jpeg",
-  }),
-) {
-  fireEvent.change(screen.getByLabelText("Archivo de imagen"), {
-    target: { files: [archivo] },
-  });
-}
+const pedir = vi.fn<typeof fetch>();
+const cerrar = vi.fn();
+const guardada = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal("fetch", peticion);
+  vi.stubGlobal("fetch", pedir);
+  vi.stubGlobal(
+    "Image",
+    class {
+      naturalWidth = 1280;
+      naturalHeight = 720;
+      src = "";
+      decode() {
+        return Promise.resolve();
+      }
+    },
+  );
   Object.defineProperty(URL, "createObjectURL", {
     configurable: true,
-    value: vi.fn(() => "blob:imagen-prueba"),
+    value: vi.fn(() => "blob:original"),
   });
   Object.defineProperty(URL, "revokeObjectURL", {
     configurable: true,
@@ -74,125 +35,78 @@ beforeEach(() => {
   });
   Object.defineProperty(HTMLDialogElement.prototype, "close", {
     configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute("open");
-    },
+    value: vi.fn(),
   });
-  peticion.mockReset();
-  peticion.mockImplementation(async (ruta) =>
-    respuesta(String(ruta).endsWith("/preparar") ? datos : recurso),
-  );
 });
 afterEach(() => vi.unstubAllGlobals());
-describe("Modal de carga unificado", () => {
-  it("prepara originales mayores de 2 MB y no los guarda hasta confirmar", async () => {
-    montar();
-    elegir();
-    await screen.findByText(
-      "Reducimos las dimensiones y preparamos una copia WebP.",
-    );
-    expect(peticion).toHaveBeenCalledTimes(1);
-    expect(peticion.mock.calls[0][0]).toBe("/api/multimedia/imagenes/preparar");
-    const cuerpo = peticion.mock.calls[0][1]?.body as FormData;
-    expect((cuerpo.get("archivo") as File).size).toBe(3_000_000);
-    expect(
-      await screen.findByAltText("Vista previa de la imagen preparada"),
-    ).toBeInTheDocument();
-    expect(guardada).not.toHaveBeenCalled();
+function montar() {
+  render(
+    <CargarImagen
+      cerrar={cerrar}
+      guardada={guardada}
+      actividad={vi.fn()}
+      accesoRechazado={vi.fn()}
+    />,
+  );
+}
+function elegir(
+  archivo = new File(["original"], "imagen.png", { type: "image/png" }),
+) {
+  fireEvent.change(screen.getByLabelText("Archivo de imagen"), {
+    target: { files: [archivo] },
   });
-  it("envía la copia preparada con crédito y evita guardados repetidos", async () => {
+  return archivo;
+}
+describe("Carga original sin conversión", () => {
+  it("envía el archivo original y UUID; nunca solicita preparación", async () => {
+    pedir.mockResolvedValue(respuesta({ id_recurso_multimedia: "imagen" }));
     montar();
-    elegir();
-    await screen.findByText(
-      "Reducimos las dimensiones y preparamos una copia WebP.",
-    );
+    const original = elegir();
+    await screen.findByText(/Apta para portada/);
     fireEvent.change(screen.getByLabelText("Crédito de origen"), {
-      target: { value: " María Pérez " },
+      target: { value: "Autor" },
     });
-    const boton = screen.getByRole("button", { name: "Guardar en biblioteca" });
-    fireEvent.click(boton);
-    fireEvent.click(boton);
-    await screen.findByText("Ya está en tu biblioteca");
-    const cargas = peticion.mock.calls.filter(
-      ([ruta]) => ruta === "/api/multimedia/imagenes",
-    );
-    expect(cargas).toHaveLength(1);
-    const cuerpo = cargas[0][1]?.body as FormData;
-    expect((cuerpo.get("archivo") as File).type).toBe("image/webp");
-    expect((cuerpo.get("archivo") as File).size).toBe(9);
-    expect(cuerpo.get("credito_origen")).toBe("María Pérez");
-    expect(guardada).toHaveBeenCalledWith(recurso);
-    expect(screen.queryByText(/Probar la entrega/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Guardar imagen" }));
+    await waitFor(() => expect(guardada).toHaveBeenCalled());
+    expect(pedir).toHaveBeenCalledTimes(1);
+    const [url, opciones] = pedir.mock.calls[0];
+    expect(url).toBe("/api/multimedia/imagenes");
+    const datos = opciones?.body as FormData;
+    expect(datos.get("archivo")).toBe(original);
+    expect(datos.get("id_operacion")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(cerrar).toHaveBeenCalled();
   });
-  it("rechaza originales mayores a 10 MB sin consultar al servidor", async () => {
+  it("rechaza más de 2 MB antes de enviar", async () => {
     montar();
     elegir(
-      new File([new Uint8Array(10_000_001)], "grande.png", {
-        type: "image/png",
-      }),
+      new File([new Uint8Array(2000001)], "grande.png", { type: "image/png" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("10 MB");
-    expect(peticion).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("2 MB");
+    expect(pedir).not.toHaveBeenCalled();
   });
-  it("conserva el crédito y muestra el aviso del servidor sin esconder la comparación", async () => {
-    peticion.mockResolvedValue(
-      respuesta({
-        ...datos,
-        aviso: "Supera el objetivo de 800 KB. Revisa el resultado.",
-      }),
-    );
+  it("reintenta con la misma operación cuando se pierde la respuesta", async () => {
+    pedir
+      .mockRejectedValueOnce(new Error("red"))
+      .mockResolvedValueOnce(respuesta({ id_recurso_multimedia: "imagen" }));
     montar();
     elegir();
-    await screen.findByText(/Supera el objetivo/);
+    await screen.findByText(/Apta para portada/);
     fireEvent.change(screen.getByLabelText("Crédito de origen"), {
-      target: { value: "Autora" },
+      target: { value: "Autor" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Guardar en biblioteca" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Guardar imagen" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Guardar imagen" }));
     await waitFor(() => expect(guardada).toHaveBeenCalled());
+    const ids = pedir.mock.calls.map(([, o]) =>
+      (o?.body as FormData).get("id_operacion"),
+    );
+    expect(ids[0]).toBe(ids[1]);
   });
-  it("bloquea guardar con ajustes sin aplicar y permite volver al automático", async () => {
+  it("permite cancelar sin iniciar cargas", () => {
     montar();
-    elegir();
-    await screen.findByAltText("Vista previa de la imagen preparada");
-    fireEvent.click(screen.getByText("Ajustar imagen"));
-    fireEvent.change(screen.getByLabelText("Formato"), {
-      target: { value: "image/jpeg" },
-    });
-    expect(
-      screen.getByRole("button", { name: "Guardar en biblioteca" }),
-    ).toBeDisabled();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Volver al automático" }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Guardar en biblioteca" }),
-      ).toBeEnabled(),
-    );
-    expect(peticion).toHaveBeenCalledTimes(2);
-  });
-  it("notifica sesión rechazada y no ofrece un archivo sin preparar", async () => {
-    peticion.mockResolvedValue(
-      respuesta({ message: "Primero inicia sesión." }, 401),
-    );
-    montar();
-    elegir();
-    await waitFor(() => expect(accesoRechazado).toHaveBeenCalledOnce());
-    expect(
-      screen.getByRole("button", { name: "Guardar en biblioteca" }),
-    ).toBeDisabled();
-    expect(guardada).not.toHaveBeenCalled();
-  });
-  it("exige crédito antes de enviar a Cloudinary", async () => {
-    montar();
-    elegir();
-    await screen.findByAltText("Vista previa de la imagen preparada");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Guardar en biblioteca" }),
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent("crédito");
-    expect(peticion).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(cerrar).toHaveBeenCalled();
+    expect(pedir).not.toHaveBeenCalled();
   });
 });

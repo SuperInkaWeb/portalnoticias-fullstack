@@ -1,3 +1,4 @@
+import { AvisoDescartar } from "../editorial/AvisoDescartar";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -7,7 +8,7 @@ import {
   mensajeError,
 } from "../editorial/api-editorial";
 import {
-  fechaEcuador,
+  fechaLima,
   fechaUTC,
   mostrarFechaEditorial,
 } from "../editorial/propuesta";
@@ -40,11 +41,12 @@ export function DecisionEditorial({
   const original = useRef({
     modalidad:
       v.modalidad_propuesta === "programada" ? "programada" : "inmediata",
-    publicacion: fechaEcuador(v.publicacion_propuesta_en),
-    retiro: fechaEcuador(v.retiro_propuesto_en),
+    publicacion: fechaLima(v.publicacion_propuesta_en),
+    retiro: fechaLima(v.retiro_propuesto_en),
     destacar: !!v.destacado_propuesto,
     posicion: "",
     observaciones: "",
+    republicar: false,
   });
   const [datos, setDatos] = useState(original.current),
     [ocupado, setOcupado] = useState(false),
@@ -68,15 +70,13 @@ export function DecisionEditorial({
       if (origen instanceof HTMLElement && origen.isConnected) origen.focus();
     };
   }, []);
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
   function cancelar() {
     if (enviando.current) return;
-    if (
-      pendiente &&
-      !window.confirm(
-        "Hay cambios sin enviar en esta decisión. ¿Deseas descartarlos?",
-      )
-    )
+    if (pendiente) {
+      setConfirmarDescarte(true);
       return;
+    }
     cerrar();
   }
   async function confirmar(e: FormEvent) {
@@ -131,6 +131,7 @@ export function DecisionEditorial({
         }
         cuerpo = {
           ...cuerpo,
+          ...(datos.republicar ? { confirmar_republicacion: true } : {}),
           modalidad_autorizada: datos.modalidad,
           publicacion_autorizada_en: publicacion,
           retiro_autorizado_en: retiro,
@@ -200,15 +201,15 @@ export function DecisionEditorial({
               : "Aprobar y publicar"}
         </h2>
         <div className="acciones-dialogo">
-          <Ayuda>
+          <Ayuda nombre={tipo === "devolver" ? "Cómo devolver una noticia" : "Cómo aprobar y publicar una noticia"}>
             <p>
               {tipo === "devolver"
                 ? "Explica qué debe corregirse. El Editor podrá modificar y reenviar; tu devolución y la copia evaluada quedarán en el historial."
-                : "Confirma la modalidad y los horarios de publicación y retiro. Son horas de Ecuador continental. La publicación inmediata se ejecuta al confirmar; programar registra la autorización para una ejecución posterior."}
+                : "Confirma la modalidad y los horarios de publicación y retiro. Son horas de Perú. La publicación inmediata se ejecuta al confirmar; programar registra la autorización para una ejecución posterior."}
             </p>
             <p>
               {tipo === "aprobar"
-                ? "Destacar ocupa una de las cinco posiciones; 1 tiene la prioridad más alta. Si ya está ocupada, el sistema pedirá elegir otra. La propuesta del Editor se conserva como referencia."
+                ? "Destacar ocupa una de las cinco posiciones; 1 tiene la prioridad más alta. Si ya está ocupada al aprobar, elige otra. Si se ocupa antes de ejecutar una programación, la noticia se publica sin destacar y se registra el conflicto."
                 : "Devolver no modifica la versión pública anterior. Las observaciones son obligatorias y admiten hasta 5000 caracteres."}
             </p>
           </Ayuda>
@@ -223,12 +224,33 @@ export function DecisionEditorial({
           </button>
         </div>
       </div>
+      {confirmarDescarte && (
+        <AvisoDescartar
+          continuar={() => setConfirmarDescarte(false)}
+          descartar={cerrar}
+        />
+      )}
       <p className="nombre-confirmacion">{v.titulo}</p>
       <p>
         Versión {v.numero} · contenido enviado el{" "}
-        {mostrarFechaEditorial(v.enviada_en)} (Ecuador)
+        {mostrarFechaEditorial(v.enviada_en)} (Perú)
       </p>
       <form onSubmit={(e) => void confirmar(e)}>
+        {tipo === "aprobar" &&
+          noticia.estado_publicacion === "despublicada" && (
+            <label>
+              <input
+                type="checkbox"
+                required
+                checked={datos.republicar}
+                onChange={(e) =>
+                  setDatos({ ...datos, republicar: e.target.checked })
+                }
+              />
+              Confirmo la republicación de la noticia retirada con esta versión
+              y vigencia.
+            </label>
+          )}
         <fieldset className="campos-catalogo" disabled={ocupado || conflicto}>
           {tipo === "devolver" ? (
             <label>
@@ -279,7 +301,7 @@ export function DecisionEditorial({
                 </select>
               </label>
               <p className="hora-editorial">
-                Fechas y horas de Ecuador continental · UTC−05:00.
+                Fechas y horas de Perú · UTC−05:00.
               </p>
               {datos.modalidad === "programada" && (
                 <label>

@@ -21,8 +21,7 @@ import { normalizarYoutube } from './youtube';
 import { erroresPropuesta } from './propuesta-editorial';
 import { contarPalabras } from './palabras';
 import {
-  ANCHO_MINIMO_PORTADA,
-  ALTO_MINIMO_PORTADA,
+  portadaCompatible,
   MAXIMO_IMAGEN_BYTES,
 } from '../multimedia/limites-multimedia';
 
@@ -58,39 +57,21 @@ export const DETALLE = {
     },
   },
 } satisfies Prisma.NoticiaInclude;
+export const DETALLE_ADMIN = {
+  ...DETALLE,
+  versiones: {
+    ...DETALLE.versiones,
+    where: { estado_trabajo: { in: ['pendiente_aprobacion', 'cerrada'] } },
+  },
+} satisfies Prisma.NoticiaInclude;
 export type NoticiaConVersion = Prisma.NoticiaGetPayload<{
   include: typeof DETALLE;
 }>;
 
 const BORRADOR_ELIMINABLE = {
-  estado_publicacion: 'sin_publicar',
-  id_version_publica: null,
-  publicada_en: null,
-  versiones: {
-    every: {
-      estado_trabajo: 'borrador',
-      enviada_en: null,
-      revisiones: { none: {} },
-    },
-  },
-  solicitudes: { none: {} },
-  programaciones: { none: {} },
-  notificaciones: { none: {} },
-  destacados: { none: {} },
-  redirecciones: { none: {} },
-  eventos: {
-    every: {
-      accion: {
-        in: [
-          'borrador_creado',
-          'borrador_guardado',
-          'imagenes_version_guardadas',
-          'noticia_enviada_papelera',
-          'noticia_restaurada',
-        ],
-      },
-    },
-  },
+  estado_publicacion: { notIn: ['publicada', 'programada'] },
+  versiones: { none: { estado_trabajo: 'pendiente_aprobacion' } },
+  programaciones: { none: { estado: 'pendiente' } },
 } satisfies Prisma.NoticiaWhereInput;
 
 @Injectable()
@@ -159,12 +140,14 @@ export class NoticiasService {
     filtros: ListarBorradoresDto = {},
     soloEditables = true,
     papelera = false,
+    administracion = false,
   ) {
     const origen = this.origenBorradores(
       id_editor,
       filtros,
       soloEditables,
       papelera,
+      administracion,
     );
     return this.prisma.$transaction(
       async (tx) => {
@@ -178,7 +161,15 @@ export class NoticiasService {
         `);
         const elementos = await tx.noticia.findMany({
           where: { id_noticia: { in: ids.map((n) => n.id_noticia) } },
-          include: DETALLE,
+          include: {
+            ...(administracion ? DETALLE_ADMIN : DETALLE),
+            editor: {
+              select: {
+                nombre_usuario: true,
+                supervisor_asignado: { select: { nombre_usuario: true } },
+              },
+            },
+          },
           orderBy: [{ actualizada_en: 'desc' }, { id_noticia: 'asc' }],
         });
         const [resumen] = await tx.$queryRaw<
@@ -195,7 +186,7 @@ export class NoticiasService {
             count(*) FILTER (WHERE v.estado_trabajo = 'pendiente_aprobacion')::int AS en_revision,
             count(*) FILTER (WHERE v.estado_trabajo = 'devuelta')::int AS por_corregir,
             count(*) FILTER (WHERE n.estado_publicacion = 'publicada')::int AS publicadas
-          ${this.origenBorradores(id_editor, {}, false, papelera)}
+          ${this.origenBorradores(id_editor, {}, false, papelera, administracion)}
         `);
         const eliminables = papelera
           ? await tx.noticia.findMany({
@@ -232,15 +223,16 @@ export class NoticiasService {
     filtros: ListarBorradoresDto = {},
     soloEditables = true,
     papelera = false,
+    administracion = false,
   ) {
     const busqueda = filtros.buscar?.replace(/[\\%_]/g, '\\$&');
     return Prisma.sql`
       FROM noticia n
       JOIN LATERAL (
         SELECT titulo, estado_trabajo FROM version_noticia
-        WHERE id_noticia = n.id_noticia ORDER BY numero DESC LIMIT 1
+        WHERE id_noticia = n.id_noticia ${administracion ? Prisma.sql`AND estado_trabajo IN ('pendiente_aprobacion', 'cerrada')` : Prisma.empty} ORDER BY numero DESC LIMIT 1
       ) v ON true
-      WHERE n.id_usuario_editor = ${id_editor}::uuid
+      WHERE ${administracion ? Prisma.sql`true` : Prisma.sql`n.id_usuario_editor = ${id_editor}::uuid`}
         AND n.enviada_papelera_en IS ${papelera ? Prisma.sql`NOT NULL` : Prisma.sql`NULL`}
         ${soloEditables ? Prisma.sql`AND v.estado_trabajo IN ('borrador', 'devuelta')` : Prisma.empty}
         ${filtros.estado_trabajo === undefined ? Prisma.empty : Prisma.sql`AND v.estado_trabajo = ${filtros.estado_trabajo}`}
@@ -308,70 +300,115 @@ export class NoticiasService {
     id_noticia: string,
     id_version: string,
     titulo_confirmacion: string,
+    administracion = false,
   ) {
-    return this.escribir(id_editor, async (tx) => {
-      const propias = await tx.$queryRaw<{ id_noticia: string }[]>`
+    return this.escribir(
+      id_editor,
+      async (tx) => {
+        const propias = await tx.$queryRaw<{ id_noticia: string }[]>`
         SELECT id_noticia FROM noticia WHERE id_noticia = ${id_noticia}::uuid
-          AND id_usuario_editor = ${id_editor}::uuid FOR UPDATE
+          AND (${administracion} OR id_usuario_editor = ${id_editor}::uuid) FOR UPDATE
       `;
-      if (!propias.length)
-        throw new NotFoundException(
-          'La noticia no existe o no está disponible.',
-        );
-      const noticia = await tx.noticia.findUniqueOrThrow({
-        where: { id_noticia },
-        include: DETALLE,
-      });
-      const version = noticia.versiones[0];
-      if (version?.id_version_noticia !== id_version)
-        throw new ConflictException(
-          'La versión cambió. Actualiza tus temas antes de continuar.',
-        );
-      if (titulo_confirmacion !== version.titulo)
-        throw new BadRequestException(
-          'Escribe exactamente el título del tema para confirmar.',
-        );
-      if (noticia.enviada_papelera_en)
-        return { id_noticia, enviada_papelera_en: noticia.enviada_papelera_en };
-      if (
-        ['publicada', 'programada'].includes(noticia.estado_publicacion) ||
-        version.estado_trabajo === 'pendiente_aprobacion' ||
-        (await tx.programacionPublicacion.count({
+        if (!propias.length)
+          throw new NotFoundException(
+            'La noticia no existe o no está disponible.',
+          );
+        const noticia = await tx.noticia.findUniqueOrThrow({
+          where: { id_noticia },
+          include: administracion ? DETALLE_ADMIN : DETALLE,
+        });
+        const version = noticia.versiones[0];
+        if (version?.id_version_noticia !== id_version)
+          throw new ConflictException(
+            'La versión cambió. Actualiza tus temas antes de continuar.',
+          );
+        if (titulo_confirmacion !== version.titulo)
+          throw new BadRequestException(
+            'Escribe exactamente el título del tema para confirmar.',
+          );
+        if (noticia.enviada_papelera_en)
+          return {
+            id_noticia,
+            enviada_papelera_en: noticia.enviada_papelera_en,
+          };
+        if (
+          ['publicada', 'programada'].includes(noticia.estado_publicacion) ||
+          version.estado_trabajo === 'pendiente_aprobacion' ||
+          (await tx.programacionPublicacion.count({
+            where: { id_noticia, estado: 'pendiente' },
+          }))
+        ) {
+          throw new ConflictException(
+            'No puedes enviar a Papelera una noticia publicada, programada o pendiente de revisión.',
+          );
+        }
+        // El mismo cupo para el Editor y para la administración global.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('papelera:' || ${noticia.id_usuario_editor}::text, 0))`;
+        const ultimaTrabajo = await tx.versionNoticia.findFirstOrThrow({
+          where: { id_noticia },
+          orderBy: { numero: 'desc' },
+          select: { estado_trabajo: true },
+        });
+        if (ESTADOS_EDITABLES.includes(ultimaTrabajo.estado_trabajo)) {
+          const [cupo] = await tx.$queryRaw<{ total: number }[]>`
+            SELECT count(*)::int AS total FROM noticia n JOIN LATERAL (
+              SELECT estado_trabajo FROM version_noticia WHERE id_noticia = n.id_noticia ORDER BY numero DESC LIMIT 1
+            ) v ON true WHERE n.id_usuario_editor = ${noticia.id_usuario_editor}::uuid
+              AND n.enviada_papelera_en IS NOT NULL AND v.estado_trabajo IN ('borrador', 'devuelta')
+          `;
+          if (cupo.total >= 10)
+            throw new ConflictException(
+              'La Papelera de este Editor ya tiene diez borradores. Restaura o elimina alguno antes de añadir otro. Los temas cerrados no tienen límite.',
+            );
+        }
+        const enviada_papelera_en = new Date();
+        await tx.noticia.update({
+          where: { id_noticia },
+          data: { enviada_papelera_en },
+        });
+        const destinatarios = await tx.solicitudEditorial.findMany({
           where: { id_noticia, estado: 'pendiente' },
-        }))
-      ) {
-        throw new ConflictException(
-          'No puedes enviar a Papelera una noticia publicada, programada o pendiente de revisión.',
-        );
-      }
-      const enviada_papelera_en = new Date();
-      await tx.noticia.update({
-        where: { id_noticia },
-        data: { enviada_papelera_en },
-      });
-      const solicitudes = await tx.solicitudEditorial.updateMany({
-        where: { id_noticia, estado: 'pendiente' },
-        data: {
-          estado: 'cancelada',
-          cerrada_en: enviada_papelera_en,
-          resolucion: 'El Editor envió la noticia a Papelera.',
-        },
-      });
-      await tx.eventoHistorial.create({
-        data: {
-          id_usuario_actor: id_editor,
-          id_noticia,
-          id_version_noticia: id_version,
-          origen: 'usuario',
-          accion: 'noticia_enviada_papelera',
-          detalle: {
-            estado_publicacion_conservado: noticia.estado_publicacion,
-            solicitudes_canceladas: solicitudes.count,
+          select: {
+            id_usuario_solicitante: true,
+            id_solicitud_editorial: true,
           },
-        },
-      });
-      return { id_noticia, enviada_papelera_en };
-    });
+        });
+        const solicitudes = await tx.solicitudEditorial.updateMany({
+          where: { id_noticia, estado: 'pendiente' },
+          data: {
+            estado: 'cancelada',
+            cerrada_en: enviada_papelera_en,
+            resolucion: 'La noticia se envió a Papelera.',
+          },
+        });
+        if (destinatarios.length)
+          await tx.notificacion.createMany({
+            data: destinatarios.map((s) => ({
+              id_usuario_destinatario: s.id_usuario_solicitante,
+              id_solicitud_editorial: s.id_solicitud_editorial,
+              id_noticia,
+              tipo: 'solicitud_editorial_cancelada',
+              mensaje:
+                'Tu solicitud se canceló al enviar la noticia a Papelera.',
+            })),
+          });
+        await tx.eventoHistorial.create({
+          data: {
+            id_usuario_actor: id_editor,
+            id_noticia,
+            id_version_noticia: id_version,
+            origen: 'usuario',
+            accion: 'noticia_enviada_papelera',
+            detalle: {
+              estado_publicacion_conservado: noticia.estado_publicacion,
+              solicitudes_canceladas: solicitudes.count,
+            },
+          },
+        });
+        return { id_noticia, enviada_papelera_en };
+      },
+      administracion,
+    );
   }
 
   private async confirmarPapelera(
@@ -380,15 +417,16 @@ export class NoticiasService {
     id_noticia: string,
     id_version: string,
     titulo: string,
+    administracion = false,
   ) {
     const propias = await tx.$queryRaw<{ id_noticia: string }[]>`
-      SELECT id_noticia FROM noticia WHERE id_noticia = ${id_noticia}::uuid AND id_usuario_editor = ${id_editor}::uuid FOR UPDATE
+      SELECT id_noticia FROM noticia WHERE id_noticia = ${id_noticia}::uuid AND (${administracion} OR id_usuario_editor = ${id_editor}::uuid) FOR UPDATE
     `;
     if (!propias.length)
       throw new NotFoundException('El tema no está disponible en tu Papelera.');
     const noticia = await tx.noticia.findUniqueOrThrow({
       where: { id_noticia },
-      include: DETALLE,
+      include: administracion ? DETALLE_ADMIN : DETALLE,
     });
     const version = noticia.versiones[0];
     if (!noticia.enviada_papelera_en)
@@ -416,6 +454,66 @@ export class NoticiasService {
     return { noticia, version };
   }
 
+  async exigirCupoBorrador(tx: Prisma.TransactionClient, id_editor: string) {
+    const [conteo] = await tx.$queryRaw<{ total: number }[]>(
+      Prisma.sql`SELECT count(*)::int AS total ${this.origenBorradores(id_editor)}`,
+    );
+    if (conteo.total >= 5)
+      throw new ConflictException(
+        'Ya tienes cinco borradores activos. Libera un cupo antes de abrir otro.',
+      );
+  }
+
+  copiarComoBorrador(
+    tx: Prisma.TransactionClient,
+    noticia: NoticiaConVersion,
+    version: NoticiaConVersion['versiones'][number],
+    numero: number,
+  ) {
+    const id_noticia = noticia.id_noticia;
+    return tx.versionNoticia.create({
+      data: {
+        id_noticia,
+        numero,
+        titulo: version.titulo,
+        antetitulo: version.antetitulo,
+        resumen_breve: version.resumen_breve,
+        cuerpo_html: version.cuerpo_html,
+        formato: version.formato,
+        id_seccion: version.id_seccion,
+        id_categoria: version.id_categoria,
+        fecha_hecho: version.fecha_hecho,
+        fuentes: version.fuentes,
+        estado_trabajo: 'borrador',
+        mostrar_portada_en_tarjeta: version.mostrar_portada_en_tarjeta,
+        autores: {
+          create: version.autores.map((a) => ({
+            id_firma_editorial: a.id_firma_editorial,
+            posicion: a.posicion,
+            nombre_publico_autor: a.nombre_publico_autor,
+            biografia: a.biografia,
+            id_recurso_foto: a.id_recurso_foto,
+          })),
+        },
+        etiquetas: {
+          create: version.etiquetas.map((e) => ({
+            id_etiqueta: e.id_etiqueta,
+          })),
+        },
+        usos_multimedia: {
+          create: version.usos_multimedia.map((u) => ({
+            id_recurso_multimedia: u.id_recurso_multimedia,
+            funcion: u.funcion,
+            orden: u.orden,
+            texto_alternativo: u.texto_alternativo,
+            credito: u.credito,
+            pie: u.pie,
+          })),
+        },
+      },
+    });
+  }
+
   restaurar(
     id_editor: string,
     id_noticia: string,
@@ -430,59 +528,18 @@ export class NoticiasService {
         id_version,
         titulo,
       );
-      const [conteo] = await tx.$queryRaw<{ total: number }[]>(
-        Prisma.sql`SELECT count(*)::int AS total ${this.origenBorradores(id_editor)}`,
-      );
-      if (conteo.total >= 5)
-        throw new ConflictException(
-          'Ya tienes cinco borradores activos. Libera un cupo antes de restaurar este tema.',
-        );
+      await this.exigirCupoBorrador(tx, id_editor);
       let id_borrador = version.id_version_noticia;
       if (
         !ESTADOS_EDITABLES.includes(version.estado_trabajo) ||
         noticia.id_version_publica === id_borrador
       ) {
-        const nuevo = await tx.versionNoticia.create({
-          data: {
-            id_noticia,
-            numero: version.numero + 1,
-            titulo: version.titulo,
-            antetitulo: version.antetitulo,
-            resumen_breve: version.resumen_breve,
-            cuerpo_html: version.cuerpo_html,
-            formato: version.formato,
-            id_seccion: version.id_seccion,
-            id_categoria: version.id_categoria,
-            fecha_hecho: version.fecha_hecho,
-            fuentes: version.fuentes,
-            estado_trabajo: 'borrador',
-            mostrar_portada_en_tarjeta: version.mostrar_portada_en_tarjeta,
-            autores: {
-              create: version.autores.map((a) => ({
-                id_firma_editorial: a.id_firma_editorial,
-                posicion: a.posicion,
-                nombre_publico_autor: a.nombre_publico_autor,
-                biografia: a.biografia,
-                id_recurso_foto: a.id_recurso_foto,
-              })),
-            },
-            etiquetas: {
-              create: version.etiquetas.map((e) => ({
-                id_etiqueta: e.id_etiqueta,
-              })),
-            },
-            usos_multimedia: {
-              create: version.usos_multimedia.map((u) => ({
-                id_recurso_multimedia: u.id_recurso_multimedia,
-                funcion: u.funcion,
-                orden: u.orden,
-                texto_alternativo: u.texto_alternativo,
-                credito: u.credito,
-                pie: u.pie,
-              })),
-            },
-          },
-        });
+        const nuevo = await this.copiarComoBorrador(
+          tx,
+          noticia,
+          version,
+          version.numero + 1,
+        );
         id_borrador = nuevo.id_version_noticia;
       }
       await tx.noticia.update({
@@ -512,55 +569,74 @@ export class NoticiasService {
     id_noticia: string,
     id_version: string,
     titulo: string,
+    administracion = false,
   ) {
-    return this.escribir(id_editor, async (tx) => {
-      const { noticia } = await this.confirmarPapelera(
-        tx,
-        id_editor,
-        id_noticia,
-        id_version,
-        titulo,
-      );
-      const elegible = await tx.noticia.findFirst({
-        where: { ...BORRADOR_ELIMINABLE, id_noticia },
-        select: { id_noticia: true },
-      });
-      if (!elegible)
-        throw new ConflictException(
-          'Solo puedes eliminar definitivamente borradores que nunca se hayan enviado a revisión. Los temas con historial editorial se conservan.',
+    return this.escribir(
+      id_editor,
+      async (tx) => {
+        const { noticia } = await this.confirmarPapelera(
+          tx,
+          id_editor,
+          id_noticia,
+          id_version,
+          titulo,
+          administracion,
         );
-      // Conservar la auditoría sin claves foráneas hacia el contenido que se elimina.
-      await tx.eventoHistorial.updateMany({
-        where: { id_noticia },
-        data: {
-          id_noticia: null,
-          id_version_noticia: null,
-          elemento_tipo: 'noticia_eliminada',
-          id_elemento: id_noticia,
-        },
-      });
-      const version = { id_noticia };
-      await tx.versionAutor.deleteMany({ where: { version } });
-      await tx.versionEtiqueta.deleteMany({ where: { version } });
-      await tx.usoRecursoVersion.deleteMany({ where: { version } });
-      await tx.versionNoticia.deleteMany({ where: { id_noticia } });
-      await tx.noticia.delete({ where: { id_noticia } });
-      await tx.eventoHistorial.create({
-        data: {
-          id_usuario_actor: id_editor,
-          origen: 'usuario',
-          accion: 'borrador_eliminado_definitivamente',
-          elemento_tipo: 'noticia_eliminada',
-          id_elemento: id_noticia,
-          detalle: {
-            titulo,
-            slug: noticia.slug,
-            id_version_noticia: id_version,
+        const elegible = await tx.noticia.findFirst({
+          where: { ...BORRADOR_ELIMINABLE, id_noticia },
+          select: { id_noticia: true },
+        });
+        if (!elegible)
+          throw new ConflictException(
+            'La noticia tiene actividad pendiente y no puede eliminarse definitivamente.',
+          );
+        // La auditoría nueva conserva únicamente identificadores y actor; se purgan
+        // eventos y copias editoriales que podrían contener texto de la noticia.
+        await tx.eventoHistorial.deleteMany({
+          where: { OR: [{ id_noticia }, { version: { id_noticia } }] },
+        });
+        await tx.notificacion.deleteMany({
+          where: {
+            OR: [
+              { id_noticia },
+              { revision: { version: { id_noticia } } },
+              { solicitud: { id_noticia } },
+            ],
           },
-        },
-      });
-      return { id_noticia, eliminado: true };
-    });
+        });
+        await tx.solicitudEditorial.deleteMany({ where: { id_noticia } });
+        await tx.programacionPublicacion.deleteMany({ where: { id_noticia } });
+        await tx.noticiaDestacada.deleteMany({ where: { id_noticia } });
+        await tx.redireccionNoticia.deleteMany({ where: { id_noticia } });
+        await tx.revisionEditorial.deleteMany({
+          where: { version: { id_noticia } },
+        });
+        await tx.noticia.update({
+          where: { id_noticia },
+          data: { id_version_publica: null },
+        });
+        const version = { id_noticia };
+        await tx.versionAutor.deleteMany({ where: { version } });
+        await tx.versionEtiqueta.deleteMany({ where: { version } });
+        await tx.usoRecursoVersion.deleteMany({ where: { version } });
+        await tx.versionNoticia.deleteMany({ where: { id_noticia } });
+        await tx.noticia.delete({ where: { id_noticia } });
+        await tx.eventoHistorial.create({
+          data: {
+            id_usuario_actor: id_editor,
+            origen: 'usuario',
+            accion: 'noticia_eliminada_definitivamente',
+            elemento_tipo: 'noticia_eliminada',
+            id_elemento: id_noticia,
+            detalle: {
+              id_editor: noticia.id_usuario_editor,
+            },
+          },
+        });
+        return { id_noticia, eliminado: true };
+      },
+      administracion,
+    );
   }
 
   async modificar(
@@ -648,6 +724,42 @@ export class NoticiasService {
         }
       }
 
+      if (cuerpo) {
+        const imagenesCuerpo = analizarCuerpo(cuerpo).imagenes;
+        const idsCuerpo = [
+          ...new Set(
+            imagenesCuerpo
+              .flatMap((i) => [
+                i.id,
+                i.src.match(/\/imagenes\/([0-9a-f-]{36})/i)?.[1],
+              ])
+              .filter(
+                (id): id is string =>
+                  !!id &&
+                  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                    id,
+                  ),
+              ),
+          ),
+        ];
+        const urlsCuerpoImagen = imagenesCuerpo
+          .map((i) => i.src)
+          .filter((src) => src.startsWith('https://res.cloudinary.com/'));
+        if (idsCuerpo.length || urlsCuerpoImagen.length) {
+          const encontrados = await tx.$queryRaw<
+            { id_recurso_multimedia: string; activo: boolean }[]
+          >`SELECT id_recurso_multimedia, activo FROM recurso_multimedia WHERE ${idsCuerpo.length ? Prisma.sql`id_recurso_multimedia IN (${Prisma.join(idsCuerpo.map((id) => Prisma.sql`${id}::uuid`))})` : Prisma.sql`false`} OR ${urlsCuerpoImagen.length ? Prisma.sql`ubicacion IN (${Prisma.join(urlsCuerpoImagen)})` : Prisma.sql`false`} ORDER BY id_recurso_multimedia FOR SHARE`;
+          if (
+            encontrados.some((r) => !r.activo) ||
+            idsCuerpo.some(
+              (id) => !encontrados.some((r) => r.id_recurso_multimedia === id),
+            )
+          )
+            throw new ConflictException(
+              'Una imagen del cuerpo ya no está disponible. Actualiza la biblioteca.',
+            );
+        }
+      }
       await tx.versionNoticia.update({
         where: { id_version_noticia: version.id_version_noticia },
         data: {
@@ -959,15 +1071,13 @@ export class NoticiasService {
       );
     if (
       portadas.some(
-        (u) =>
-          (u.recurso.ancho_px ?? 0) < ANCHO_MINIMO_PORTADA ||
-          (u.recurso.alto_px ?? 0) < ALTO_MINIMO_PORTADA,
+        (u) => !portadaCompatible(u.recurso.ancho_px, u.recurso.alto_px),
       )
     )
       agregar(
         'portada',
         'PORTADA_INSUFICIENTE',
-        'La portada debe medir al menos 1200 × 675 píxeles.',
+        'La portada requiere al menos 1280 × 720 píxeles y proporción exacta 16:9.',
       );
     if (
       version.formato === 'galeria' &&
@@ -1011,7 +1121,11 @@ export class NoticiasService {
       const asociado = imagenes.find(
         (u) =>
           u.id_recurso_multimedia === img.id?.toLowerCase() &&
-          u.recurso.ubicacion === img.src,
+          [
+            u.recurso.ubicacion,
+            `/api/multimedia/imagenes/${u.id_recurso_multimedia}/contenido`,
+            `/api/publico/imagenes/${u.id_recurso_multimedia}`,
+          ].includes(img.src),
       );
       if (!asociado || !img.alt?.trim())
         agregar(
@@ -1087,6 +1201,16 @@ export class NoticiasService {
     id_noticia: string,
     id_version: string,
   ) {
+    const responsable = await this.prisma.usuario.findFirst({
+      where: {
+        id_usuario: id_editor,
+        supervisor_asignado: { activo: true, rol: { codigo: 'supervisor' } },
+      },
+    });
+    if (!responsable)
+      throw new ConflictException(
+        'El Superadministrador debe asignarte un Supervisor activo antes de enviar a revisión.',
+      );
     // La comprobación de proveedores no mantiene una transacción ni bloqueos abiertos.
     const previa = await this.consultar(id_editor, id_noticia);
     const version = previa.versiones[0];
@@ -1111,6 +1235,21 @@ export class NoticiasService {
         errores,
       });
     return this.escribir(id_editor, async (tx) => {
+      if (
+        !(await tx.usuario.findFirst({
+          where: {
+            id_usuario: id_editor,
+            supervisor_asignado: {
+              activo: true,
+              rol: { codigo: 'supervisor' },
+            },
+          },
+        }))
+      )
+        throw new ConflictException(
+          'Tu Editor necesita un Supervisor activo para enviar a revisión.',
+        );
+
       const actual = await this.versionEditable(
         tx,
         id_editor,
@@ -1184,6 +1323,7 @@ export class NoticiasService {
     pagina: number,
     limite: number,
     papelera = false,
+    administracion = false,
   ) {
     return this.prisma.$transaction(
       async (tx) => {
@@ -1311,6 +1451,8 @@ export class NoticiasService {
       const ids = [...new Set(imagenes.map((i) => i.id_recurso_multimedia))];
       // Las nuevas selecciones pertenecen al Editor. Conservar también los usos
       // ya vinculados a esta versión antes de separar las bibliotecas.
+      if (ids.length)
+        await tx.$queryRaw`SELECT id_recurso_multimedia FROM recurso_multimedia WHERE id_recurso_multimedia IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY id_recurso_multimedia FOR SHARE`;
       const recursos = await tx.recursoMultimedia.findMany({
         where: {
           id_recurso_multimedia: { in: ids },
@@ -1345,12 +1487,9 @@ export class NoticiasService {
         const recurso = recursos.find(
           (r) => r.id_recurso_multimedia === portada.id_recurso_multimedia,
         )!;
-        if (
-          recurso.ancho_px! < ANCHO_MINIMO_PORTADA ||
-          recurso.alto_px! < ALTO_MINIMO_PORTADA
-        ) {
+        if (!portadaCompatible(recurso.ancho_px, recurso.alto_px)) {
           throw new BadRequestException(
-            'La portada debe medir al menos 1200 × 675 píxeles.',
+            'La portada requiere al menos 1280 × 720 píxeles y proporción exacta 16:9.',
           );
         }
       }
@@ -1473,6 +1612,7 @@ export class NoticiasService {
   private async escribir<T>(
     id_editor: string,
     operacion: (tx: Prisma.TransactionClient) => Promise<T>,
+    administracion = false,
   ) {
     return this.prisma.$transaction(async (tx) => {
       // Serializa guardados del mismo Editor, incluido el conteo del límite de borradores.
@@ -1485,7 +1625,7 @@ export class NoticiasService {
           where: {
             id_usuario: id_editor,
             activo: true,
-            rol: { codigo: 'editor' },
+            rol: { codigo: administracion ? 'superadmin' : 'editor' },
           },
         }))
       )

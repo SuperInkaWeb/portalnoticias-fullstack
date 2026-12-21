@@ -1,3 +1,4 @@
+import { noticiaVisible } from '../multimedia/entrega-imagen.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../base-datos/prisma.service';
 import { Prisma } from '../generado/prisma/client';
@@ -8,6 +9,7 @@ import { candidatasBusqueda, rangoPublico } from './busqueda-publica';
 
 // Las selecciones públicas son independientes del detalle interno de trabajo.
 const RECURSO = {
+  id_recurso_multimedia: true,
   tipo: true,
   ubicacion: true,
   ancho_px: true,
@@ -84,22 +86,21 @@ type Recurso = Prisma.RecursoMultimediaGetPayload<{ select: typeof RECURSO }>;
 
 function fotoPublica(recurso: Recurso | null) {
   if (
-    !recurso?.ubicacion ||
+    !recurso ||
     recurso.tipo !== 'imagen' ||
+    !recurso.ubicacion ||
     !URL.canParse(recurso.ubicacion)
   )
     return null;
-  const url = new URL(recurso.ubicacion);
+  const origen = new URL(recurso.ubicacion);
   if (
-    url.protocol !== 'https:' ||
-    url.hostname !== 'res.cloudinary.com' ||
-    url.username ||
-    url.password ||
-    url.port
+    origen.origin !== 'https://res.cloudinary.com' ||
+    origen.username ||
+    origen.password
   )
     return null;
   return {
-    url: url.href,
+    url: `/api/publico/imagenes/${recurso.id_recurso_multimedia}`,
     ancho_px: recurso.ancho_px,
     alto_px: recurso.alto_px,
   };
@@ -192,28 +193,7 @@ export class PublicoService {
   }
 
   private visibles(ahora: Date): Prisma.NoticiaWhereInput {
-    return {
-      estado_publicacion: 'publicada',
-      enviada_papelera_en: null,
-      publicada_en: { lte: ahora },
-      OR: [
-        { retiro_programado_en: null },
-        { retiro_programado_en: { gt: ahora } },
-      ],
-      version_publica: {
-        is: {
-          estado_trabajo: 'cerrada',
-          revisiones: {
-            some: {
-              decision: 'aprobada',
-              decidida_en: { lte: ahora },
-              publicacion_autorizada_en: { lte: ahora },
-              modalidad_autorizada: { in: ['inmediata', 'programada'] },
-            },
-          },
-        },
-      },
-    };
+    return noticiaVisible(ahora);
   }
 
   listar(consulta: ListarPublicacionesDto) {
@@ -330,7 +310,28 @@ export class PublicoService {
     }
     return {
       ...tarjeta(noticia),
-      cuerpo_html: v.cuerpo_html === null ? null : sanearCuerpo(v.cuerpo_html),
+      cuerpo_html:
+        v.cuerpo_html === null
+          ? null
+          : sanearCuerpo(
+              v.usos_multimedia.reduce(
+                (html, u) =>
+                  u.recurso.tipo === 'imagen' && u.recurso.ubicacion
+                    ? html
+                        .split(u.recurso.ubicacion)
+                        .join(
+                          `/api/publico/imagenes/${u.recurso.id_recurso_multimedia}`,
+                        )
+                        .split(
+                          `/api/multimedia/imagenes/${u.recurso.id_recurso_multimedia}/contenido`,
+                        )
+                        .join(
+                          `/api/publico/imagenes/${u.recurso.id_recurso_multimedia}`,
+                        )
+                    : html,
+                v.cuerpo_html,
+              ),
+            ),
       fuentes: v.fuentes,
       fecha_hecho: v.fecha_hecho,
       autores: v.autores.map((a) => ({

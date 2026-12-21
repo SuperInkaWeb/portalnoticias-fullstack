@@ -5,9 +5,8 @@
   gap: 24px;
 }
 .titulo-temas h1 {
-  font-size: clamp(34px, 4vw, 46px);
-  font-weight: 600;
-  letter-spacing: -0.035em;
+  font: 400 clamp(32px, 4vw, 40px)/1.2 var(--tipografia-titular);
+  overflow-wrap: anywhere;
   margin: 10px 0;
 }
 .titulo-temas p {
@@ -64,20 +63,14 @@
 .campo-temas input,
 .campo-temas select,
 .tamano-pagina select {
-  border: 1px solid #bdcedb;
+  border: 1px solid var(--borde-control);
   color: var(--azul);
-  border-radius: 6px;
+  border-radius: var(--radio-control);
   padding: 11px 13px;
   font: inherit;
   background: white;
   min-height: 46px;
   width: 100%;
-}
-.campo-temas input:focus-visible,
-.campo-temas select:focus-visible,
-.tamano-pagina select:focus-visible {
-  outline: 3px solid #e5a136;
-  outline-offset: 2px;
 }
 .aplicar-temas.boton-principal {
   width: auto;
@@ -164,12 +157,21 @@
   line-height: 1.45;
 }
 .resumen-registro-tema {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   color: var(--muted);
   font-size: 14px;
   line-height: 1.6;
   margin: 8px 0;
 }
 .publicacion-tema {
+  width: fit-content;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--informacion-fondo);
   display: block;
   margin-top: 8px;
   font-size: 13px;
@@ -297,7 +299,7 @@
   }
   .tabla-temas tr {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 20px;
     border-top: 1px solid var(--borde);
     gap: 16px 14px;
@@ -309,6 +311,7 @@
     display: block;
     padding: 0;
     border: 0;
+    overflow-wrap: anywhere;
   }
   .tabla-temas td:first-child,
   .tabla-temas td:last-child {
@@ -338,4 +341,12 @@
     padding: 10px;
     font-size: 14px;
   }
+}
+
+/* El aviso reserva su espacio para que actualizar no empuje los resultados. */
+.estado-actualizacion-listado {
+  min-height: 24px;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 14px;
 }

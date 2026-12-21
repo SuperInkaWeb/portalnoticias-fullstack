@@ -1,4 +1,4 @@
-import { BadGatewayException, Logger } from '@nestjs/common';
+import { BadGatewayException } from '@nestjs/common';
 import {
   v2 as cloudinary,
   type UploadApiOptions,
@@ -36,6 +36,40 @@ describe('CloudinaryService', () => {
     expect(() => new CloudinaryService()).toThrow(
       'Falta completar la configuración de Cloudinary.',
     );
+  });
+  it('proyecta uso de proveedor y comparte solicitudes concurrentes sin inventar créditos', async () => {
+    const uso = jest.spyOn(cloudinary.api, 'usage').mockResolvedValue({
+      storage: { usage: 100, limit: 200 }, bandwidth: { usage: 50 }, plan: 'prueba', secreto: 'interno',
+    });
+    const servicio = new CloudinaryService();
+    const [a, b] = await Promise.all([servicio.consultarUso(), servicio.consultarUso()]);
+    expect(a).toEqual(b);
+    expect(a.datos?.almacenamiento).toEqual({ usado: 100, limite: 200 });
+    expect(a.datos?.creditos).toEqual({ usado: null, limite: null });
+    expect(JSON.stringify(a)).not.toContain('interno');
+    await servicio.consultarUso();
+    expect(uso).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403, 429, 'timeout'])('oculta error de uso %s y aplica espera antes de reintentar', async (codigo) => {
+    const uso = jest.spyOn(cloudinary.api, 'usage').mockRejectedValue({ http_code: codigo });
+    const servicio = new CloudinaryService();
+    expect(await servicio.consultarUso()).toEqual({ datos: null, desactualizado: true });
+    await servicio.consultarUso();
+    expect(uso).toHaveBeenCalledTimes(1);
+  });
+  it('conserva la última lectura fechada si el proveedor falla al renovar la caché', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-17T13:00:00Z'));
+      const uso = jest.spyOn(cloudinary.api, 'usage').mockResolvedValueOnce({ storage: { usage: 55 } }).mockRejectedValueOnce(new Error('timeout'));
+      const servicio = new CloudinaryService();
+      const primera = await servicio.consultarUso();
+      jest.setSystemTime(new Date('2026-12-17T13:10:01Z'));
+      expect(await servicio.consultarUso()).toEqual({ datos: primera.datos, desactualizado: true });
+      expect(await servicio.consultarUso()).toEqual({ datos: primera.datos, desactualizado: true });
+      expect(uso).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
   });
 
   it('comprueba conexión sin subir archivos y oculta el error del SDK', async () => {
@@ -82,7 +116,7 @@ describe('CloudinaryService', () => {
       expect.objectContaining({
         overwrite: false,
         resource_type: 'image',
-        type: 'upload',
+        type: 'authenticated',
         api_secret: 'secreto-de-prueba',
         timeout: 15000,
       }),
@@ -90,38 +124,15 @@ describe('CloudinaryService', () => {
     );
   });
 
-  it('intenta limpiar cargas de resultado incierto sin exponer el error del SDK', async () => {
+  it('no destruye prematuramente una carga incierta; el registro persistente la concilia', async () => {
     jest.spyOn(cloudinary.uploader, 'upload_stream').mockImplementation(() => {
       throw new Error('secreto-de-prueba');
     });
-    const eliminar = jest
-      .spyOn(cloudinary.uploader, 'destroy')
-      .mockResolvedValue({ result: 'not found' });
-    await expect(
-      new CloudinaryService().subirImagen(Buffer.from('imagen')),
-    ).rejects.toBeInstanceOf(BadGatewayException);
-    expect(eliminar).toHaveBeenCalledTimes(1);
-  });
-
-  it('registra la carga pendiente cuando falla la limpieza y conserva el error original', async () => {
-    jest.spyOn(cloudinary.uploader, 'upload_stream').mockImplementation(() => {
-      throw new Error('secreto-de-prueba');
-    });
-    jest
-      .spyOn(cloudinary.uploader, 'destroy')
-      .mockRejectedValue(new Error('secreto-de-prueba'));
-    const log = jest
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
+    const eliminar = jest.spyOn(cloudinary.uploader, 'destroy');
     await expect(
       new CloudinaryService().subirImagen(Buffer.from('imagen')),
     ).rejects.toThrow('No se pudo subir la imagen a Cloudinary.');
-    expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^Carga pendiente de limpieza: cuenta-prueba\/portal-noticias\/editorial\//,
-      ),
-    );
-    expect(JSON.stringify(log.mock.calls)).not.toContain('secreto-de-prueba');
+    expect(eliminar).not.toHaveBeenCalled();
   });
 
   it('no permite utilizar la limpieza interna con identificadores ajenos al prefijo editorial', async () => {
@@ -130,5 +141,47 @@ describe('CloudinaryService', () => {
       new CloudinaryService().eliminarCargaReciente('otro-recurso'),
     ).rejects.toBeInstanceOf(BadGatewayException);
     expect(eliminar).not.toHaveBeenCalled();
+  });
+  it('separa eliminación institucional y editorial', async () => {
+    const eliminar = jest.spyOn(cloudinary.uploader, 'destroy').mockResolvedValue({ result: 'ok' });
+    const servicio = new CloudinaryService();
+    const institucional = 'portal-noticias/institucional/00000000-0000-4000-8000-000000000001';
+    const editorial = 'portal-noticias/editorial/00000000-0000-4000-8000-000000000001';
+    await expect(servicio.eliminarCargaReciente(institucional)).rejects.toThrow();
+    await expect(servicio.eliminarInstitucional(editorial)).rejects.toThrow();
+    expect(eliminar).not.toHaveBeenCalled();
+    await servicio.eliminarInstitucional(institucional);
+    expect(eliminar).toHaveBeenCalledWith(institucional, expect.objectContaining({ type: 'authenticated' }));
+  });
+  it('descarga los bytes a través del servidor sin devolver la URL firmada y oculta errores', async () => {
+    const firmar = jest
+      .spyOn(cloudinary.utils, 'private_download_url')
+      .mockReturnValue('https://api.cloudinary.com/firma-solo-servidor');
+    const pedir = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
+    const r = await new CloudinaryService().descargarImagen(
+      'portal-noticias/editorial/00000000-0000-4000-8000-000000000001',
+      'png',
+      'authenticated',
+    );
+    expect(r).toEqual(Buffer.from([1, 2, 3]));
+    expect(firmar).toHaveBeenCalledWith(
+      expect.any(String),
+      'png',
+      expect.objectContaining({
+        type: 'authenticated',
+        attachment: false,
+        expires_at: expect.any(Number) as unknown,
+      }),
+    );
+    expect(pedir).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ redirect: 'error' }),
+    );
+    pedir.mockRejectedValueOnce(new Error('secreto-de-prueba'));
+    await expect(
+      new CloudinaryService().descargarImagen('imagen', 'png', 'authenticated'),
+    ).rejects.toThrow('No se pudo entregar la imagen.');
   });
 });

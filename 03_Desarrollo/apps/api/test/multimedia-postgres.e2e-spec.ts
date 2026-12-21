@@ -24,10 +24,11 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
   let baseTotal: number;
   const usuarios = [randomUUID(), randomUUID()];
   const base = '/api/multimedia/imagenes';
-  const subirImagen = jest.fn(async (buffer: Buffer) => {
+  const subirImagen = jest.fn(async (buffer: Buffer, identificador: string) => {
     const datos = await sharp(buffer).metadata();
     return {
-      public_id: `portal-noticias/editorial/${randomUUID()}`,
+      public_id: identificador,
+      type: 'authenticated',
       secure_url:
         'https://res.cloudinary.com/cuenta-prueba/image/upload/prueba.png',
       resource_type: 'image',
@@ -38,23 +39,40 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
     } as UploadApiResponse;
   });
   const limpiarCargaFallida = jest.fn().mockResolvedValue(undefined);
+  const eliminarCargaReciente = jest.fn().mockResolvedValue(undefined);
   const cargar = (buffer: Buffer = png, mime = 'image/png', rol = 'editor') =>
     request(app.getHttpServer())
       .post(base)
       .set('x-rol-prueba', rol)
+      .field('id_operacion', randomUUID())
       .field('credito_origen', '  Agencia de prueba  ')
-      .attach('archivo', buffer, { filename: 'imagen.png', contentType: mime });
-  const limpiar = () =>
-    prisma.recursoMultimedia.deleteMany({
+      .attach('archivo', buffer, {
+        filename: 'imagen.' + mime.split('/')[1],
+        contentType: mime,
+      });
+  const limpiar = async () => {
+    const where = { id_usuario: { in: usuarios } };
+    await prisma.eventoHistorial.deleteMany({
+      where: { id_usuario_actor: { in: usuarios } },
+    });
+    await prisma.operacionMultimedia.deleteMany({ where });
+    await prisma.periodoMultimedia.deleteMany({ where });
+    await prisma.recursoMultimedia.deleteMany({
       where: { id_usuario_registrador: { in: usuarios } },
     });
+  };
 
   beforeAll(async () => {
     const modulo = await Test.createTestingModule({
       imports: [MultimediaModule],
     })
       .overrideProvider(CloudinaryService)
-      .useValue({ espacio: 'cuenta-prueba', subirImagen, limpiarCargaFallida })
+      .useValue({
+        espacio: 'cuenta-prueba',
+        subirImagen,
+        limpiarCargaFallida,
+        eliminarCargaReciente,
+      })
       .overrideProvider(AccesoService)
       .useValue({
         consultarCuenta: (_emisor: string, _sujeto: string, rol: string) => ({
@@ -77,7 +95,7 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
       })),
     });
     png = await sharp({
-      create: { width: 1200, height: 675, channels: 3, background: '#125678' },
+      create: { width: 1280, height: 720, channels: 3, background: '#125678' },
     })
       .png()
       .toBuffer();
@@ -131,12 +149,11 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
         id_usuario_registrador: usuarios[0],
         credito_origen: 'Agencia de prueba',
         formato,
-        ancho_px: 1200,
-        alto_px: 675,
+        ancho_px: 1280,
+        alto_px: 720,
         tamano_bytes: buffer.length,
         tipo: 'imagen',
         proveedor: 'cloudinary',
-        espacio_proveedor: 'cuenta-prueba',
       });
       await request(app.getHttpServer())
         .get(`${base}/${recurso.id_recurso_multimedia}`)
@@ -264,26 +281,28 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
     await request(app.getHttpServer())
       .post(base)
       .set('x-rol-prueba', 'editor')
+      .field('id_operacion', randomUUID())
       .field('credito_origen', 'Agencia')
       .expect(400);
     await request(app.getHttpServer())
       .post(base)
       .set('x-rol-prueba', 'editor')
-      .attach('archivo', png, 'a.png')
+      .attach('archivo', png, { filename: 'a.png', contentType: 'image/png' })
       .expect(400);
     for (const credito of [' ', 'a'.repeat(501)]) {
       await request(app.getHttpServer())
         .post(base)
         .set('x-rol-prueba', 'editor')
+        .field('id_operacion', randomUUID())
         .field('credito_origen', credito)
-        .attach('archivo', png, 'a.png')
+        .attach('archivo', png, { filename: 'a.png', contentType: 'image/png' })
         .expect(400);
     }
     await request(app.getHttpServer())
       .post(base)
       .set('x-rol-prueba', 'editor')
       .field('otro', 'dato')
-      .attach('archivo', png, 'a.png')
+      .attach('archivo', png, { filename: 'a.png', contentType: 'image/png' })
       .expect(400);
     await cargar().attach('archivo', png, 'b.png').expect(400);
     expect(subirImagen).not.toHaveBeenCalled();
@@ -293,14 +312,16 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
     await request(app.getHttpServer())
       .post(base)
       .set('x-rol-prueba', 'editor')
+      .field('id_operacion', randomUUID())
       .field('credito_origen', '🙂'.repeat(500))
-      .attach('archivo', png, 'a.png')
+      .attach('archivo', png, { filename: 'a.png', contentType: 'image/png' })
       .expect(201);
     await request(app.getHttpServer())
       .post(base)
       .set('x-rol-prueba', 'editor')
+      .field('id_operacion', randomUUID())
       .field('credito_origen', '🙂'.repeat(501))
-      .attach('archivo', png, 'a.png')
+      .attach('archivo', png, { filename: 'a.png', contentType: 'image/png' })
       .expect(400);
     expect(subirImagen).toHaveBeenCalledTimes(1);
   });
@@ -391,13 +412,13 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
     const respuesta = await request(app.getHttpServer())
       .post(base + '/validar')
       .set('x-rol-prueba', 'editor')
-      .attach('archivo', png, 'a.png')
+      .attach('archivo', png, { filename: 'a.png', contentType: 'image/png' })
       .expect(200);
     expect(respuesta.body).toMatchObject({
       valida: true,
       formato: 'png',
-      ancho_px: 1200,
-      alto_px: 675,
+      ancho_px: 1280,
+      alto_px: 720,
     });
     expect(subirImagen).not.toHaveBeenCalled();
   });
@@ -413,14 +434,19 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
   });
 
   it('intenta retirar la carga si falla PostgreSQL', async () => {
+    const transaccion = prisma.$transaction.bind(prisma);
     const crear = jest
-      .spyOn(prisma.recursoMultimedia, 'create')
+      .spyOn(prisma, '$transaction')
+      .mockImplementationOnce(transaccion)
       .mockRejectedValueOnce(new Error('Fallo de prueba'));
     try {
       await cargar().expect(500);
-      expect(limpiarCargaFallida).toHaveBeenCalledWith(
-        expect.stringContaining('portal-noticias/editorial/'),
-      );
+      expect(limpiarCargaFallida).not.toHaveBeenCalled();
+      expect(
+        await prisma.operacionMultimedia.count({
+          where: { id_usuario: usuarios[0], estado: 'limpieza_pendiente' },
+        }),
+      ).toBe(1);
       expect(
         await prisma.recursoMultimedia.count({
           where: { id_usuario_registrador: usuarios[0] },
@@ -438,10 +464,19 @@ conPostgres('Día 12 - biblioteca con PostgreSQL y Cloudinary simulado', () => {
       { secure_url: 'no-es-url' },
       { format: 'gif' },
     ]) {
-      const resultado = { ...(await subirImagen(png)), ...cambios };
-      subirImagen.mockResolvedValueOnce(resultado);
+      const resultado = {
+        ...(await subirImagen(
+          png,
+          `portal-noticias/editorial/${randomUUID()}`,
+        )),
+        ...cambios,
+      };
+      subirImagen.mockImplementationOnce(async (_buffer, id) => ({
+        ...resultado,
+        public_id: id,
+      }));
       await cargar().expect(502);
-      expect(limpiarCargaFallida).toHaveBeenCalledWith(resultado.public_id);
+      expect(limpiarCargaFallida).not.toHaveBeenCalled();
     }
     expect(
       await prisma.recursoMultimedia.count({

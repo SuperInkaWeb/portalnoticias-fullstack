@@ -126,6 +126,12 @@
               "key": "credito_origen",
               "type": "text",
               "value": "{{credito_imagen}}"
+            },
+            {
+              "key": "id_operacion",
+              "value": "{{$guid}}",
+              "type": "text",
+              "description": "UUID de operación. Para probar reintentos, usar explícitamente el mismo UUID y archivo."
             }
           ]
         }

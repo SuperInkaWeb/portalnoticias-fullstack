@@ -13,7 +13,7 @@ export function PropuestaEditorial({
     <section className="bloque-editorial" aria-labelledby="titulo-propuesta">
       <header className="cabecera-bloque">
         <h2 id="titulo-propuesta">Propuesta de publicación</h2>
-        <Ayuda>
+        <Ayuda nombre="Cómo proponer la publicación">
           <p>
             Publicar al aprobar permite que el Supervisor apruebe y publique.
             Programar publicación propone una fecha y hora futuras que el
@@ -21,7 +21,7 @@ export function PropuestaEditorial({
           </p>
           <p>
             El retiro automático es opcional y debe ser posterior a la
-            publicación. Las horas de este formulario son de Ecuador continental
+            publicación. Las horas de este formulario son de Perú
             (UTC−05:00).
           </p>
           <p>
@@ -71,7 +71,7 @@ export function PropuestaEditorial({
         </label>
       </div>
       <p className="hora-editorial">
-        El Supervisor confirma tu propuesta · Horarios de Ecuador (UTC−05:00).
+        El Supervisor confirma tu propuesta · Horarios de Perú (UTC−05:00).
       </p>
       <div className="campos-editoriales dos-columnas">
         {datos.modalidad_propuesta === "programada" && (

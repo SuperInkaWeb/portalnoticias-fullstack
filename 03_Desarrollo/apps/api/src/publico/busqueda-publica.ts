@@ -37,10 +37,14 @@ export function candidatasBusqueda(
       AND n.publicada_en <= ${ahora}
       AND (n.retiro_programado_en IS NULL OR n.retiro_programado_en > ${ahora})
       AND v.estado_trabajo = 'cerrada'
-      AND EXISTS (SELECT 1 FROM revision_editorial r
+      AND (EXISTS (SELECT 1 FROM revision_editorial r
         WHERE r.id_version_noticia = v.id_version_noticia AND r.decision = 'aprobada'
           AND r.decidida_en <= ${ahora} AND r.publicacion_autorizada_en <= ${ahora}
           AND r.modalidad_autorizada IN ('inmediata', 'programada'))
+        OR (v.numero = 1 AND EXISTS (SELECT 1 FROM evento_historial e
+          WHERE e.id_noticia = n.id_noticia AND e.id_version_noticia = v.id_version_noticia
+            AND e.origen IN ('usuario', 'sistema') AND e.accion = 'publicacion_institucional_inicial'
+            AND e.id_elemento = 'superinka-institucional-inicial-v1' AND e.ocurrido_en <= ${ahora})))
       ${consulta.id_seccion ? Prisma.sql`AND v.id_seccion = ${consulta.id_seccion}::uuid` : Prisma.empty}
       ${consulta.id_categoria ? Prisma.sql`AND v.id_categoria = ${consulta.id_categoria}::uuid` : Prisma.empty}
       ${consulta.formato ? Prisma.sql`AND v.formato = ${consulta.formato}` : Prisma.empty}

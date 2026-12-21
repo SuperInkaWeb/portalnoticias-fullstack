@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../base-datos/prisma.service';
 import { Prisma } from '../generado/prisma/client';
-import { DETALLE, NoticiasService } from '../noticias/noticias.service';
+import {
+  DETALLE,
+  DETALLE_ADMIN,
+  NoticiasService,
+} from '../noticias/noticias.service';
 import type { NoticiaConVersion } from '../noticias/noticias.service';
 import { erroresPropuesta } from '../noticias/propuesta-editorial';
 import type {
@@ -16,6 +20,18 @@ import type {
   DevolverRevisionDto,
   DespublicarNoticiaDto,
 } from './dto/revision.dto';
+
+export function alcanceVersionesSupervision(admin: boolean): Prisma.NoticiaWhereInput {
+  return admin
+    ? { versiones: { some: { estado_trabajo: { in: ['pendiente_aprobacion', 'cerrada'] } } } }
+    : {
+        enviada_papelera_en: null,
+        OR: [
+          { versiones: { some: { enviada_en: { not: null } } } },
+          { id_version_publica: { not: null } },
+        ],
+      };
+}
 
 @Injectable()
 export class SupervisionService {
@@ -26,67 +42,86 @@ export class SupervisionService {
 
   despublicar(supervisor: string, id: string, datos: DespublicarNoticiaDto) {
     return this.resolver(supervisor, id, async (tx, noticia) => {
-      if (
-        !noticia.id_version_publica ||
-        noticia.id_version_publica !== datos.id_version_publica.toLowerCase()
-      )
-        throw new ConflictException(
-          'La versión pública cambió. Consulta de nuevo la noticia antes de retirarla.',
-        );
-      if (noticia.estado_publicacion === 'despublicada') return noticia;
-      const ahora = new Date();
-      if (
-        noticia.estado_publicacion !== 'publicada' ||
-        (noticia.retiro_programado_en && noticia.retiro_programado_en <= ahora)
-      )
-        throw new ConflictException(
-          'Solo se puede despublicar una noticia publicada y vigente.',
-        );
-      await tx.programacionPublicacion.updateMany({
-        where: { id_noticia: id, estado: 'pendiente' },
-        data: { estado: 'cancelada', cerrada_en: ahora },
-      });
-      await tx.noticiaDestacada.updateMany({
-        where: { id_noticia: id, activo: true },
-        data: { activo: false, finalizada_en: ahora },
-      });
-      await tx.noticia.update({
-        where: { id_noticia: id },
-        data: { estado_publicacion: 'despublicada', actualizada_en: ahora },
-      });
-      await tx.eventoHistorial.create({
-        data: {
-          id_noticia: id,
-          id_version_noticia: noticia.id_version_publica,
-          id_usuario_actor: supervisor,
-          origen: 'usuario',
-          accion: 'noticia_despublicada',
-          motivo: datos.motivo,
-          ocurrido_en: ahora,
-          detalle: {
-            estado_publicacion_anterior: 'publicada',
-            estado_publicacion_nuevo: 'despublicada',
-            programaciones_pendientes_canceladas: true,
-          },
-        },
-      });
-      return tx.noticia.findUniqueOrThrow({
-        where: { id_noticia: id },
-        include: DETALLE,
-      });
+      await this.retirarEnTransaccion(tx, noticia, supervisor, datos);
+      return this.cargar(tx, id, supervisor);
     });
   }
 
-  listar(consulta: BandejaRevisionDto) {
+  async retirarEnTransaccion(
+    tx: Prisma.TransactionClient,
+    noticia: NoticiaConVersion,
+    supervisor: string,
+    datos: DespublicarNoticiaDto,
+  ) {
+    const id = noticia.id_noticia;
+    if (
+      !noticia.id_version_publica ||
+      noticia.id_version_publica !== datos.id_version_publica.toLowerCase()
+    )
+      throw new ConflictException(
+        'La versión pública cambió. Consulta de nuevo la noticia antes de retirarla.',
+      );
+    if (noticia.estado_publicacion === 'despublicada') return;
+    const ahora = new Date();
+    if (
+      noticia.estado_publicacion !== 'publicada' ||
+      (noticia.retiro_programado_en && noticia.retiro_programado_en <= ahora)
+    )
+      throw new ConflictException(
+        'Solo se puede despublicar una noticia publicada y vigente.',
+      );
+    await tx.programacionPublicacion.updateMany({
+      where: { id_noticia: id, estado: 'pendiente' },
+      data: { estado: 'cancelada', cerrada_en: ahora },
+    });
+    await tx.noticiaDestacada.updateMany({
+      where: { id_noticia: id, activo: true },
+      data: { activo: false, finalizada_en: ahora },
+    });
+    await tx.noticia.update({
+      where: { id_noticia: id },
+      data: { estado_publicacion: 'despublicada', actualizada_en: ahora },
+    });
+    await tx.eventoHistorial.create({
+      data: {
+        id_noticia: id,
+        id_version_noticia: noticia.id_version_publica,
+        id_usuario_actor: supervisor,
+        origen: 'usuario',
+        accion: 'noticia_despublicada',
+        motivo: datos.motivo,
+        ocurrido_en: ahora,
+        detalle: {
+          estado_publicacion_anterior: 'publicada',
+          estado_publicacion_nuevo: 'despublicada',
+          programaciones_pendientes_canceladas: true,
+        },
+      },
+    });
+  }
+
+  async listar(consulta: BandejaRevisionDto, actor?: string) {
+    const administrador = actor
+      ? !!(await this.prisma.usuario.findFirst({
+          where: {
+            id_usuario: actor,
+            activo: true,
+            rol: { codigo: 'superadmin' },
+          },
+        }))
+      : false;
     const pagina = Number(consulta.pagina ?? 1),
       limite = Number(consulta.limite ?? 20);
     const estado = consulta.estado_trabajo ?? 'pendiente_aprobacion';
     const buscar = consulta.buscar?.replace(/[\\%_]/g, '\\$&');
+    const equipo = actor
+      ? Prisma.sql`AND (EXISTS (SELECT 1 FROM usuario a JOIN rol r ON r.id_rol = a.id_rol WHERE a.id_usuario = ${actor}::uuid AND a.activo = true AND r.codigo = 'superadmin') OR EXISTS (SELECT 1 FROM usuario e WHERE e.id_usuario = n.id_usuario_editor AND e.id_supervisor = ${actor}::uuid))`
+      : Prisma.sql`AND false`;
     const origen = Prisma.sql`FROM noticia n JOIN LATERAL (
       SELECT titulo, estado_trabajo, enviada_en, id_seccion FROM version_noticia
-      WHERE id_noticia = n.id_noticia ORDER BY numero DESC LIMIT 1
+      WHERE id_noticia = n.id_noticia ${administrador ? Prisma.sql`AND estado_trabajo IN ('pendiente_aprobacion', 'cerrada')` : Prisma.empty} ORDER BY numero DESC LIMIT 1
     ) v ON true WHERE n.enviada_papelera_en IS NULL
-      AND (v.enviada_en IS NOT NULL OR n.id_version_publica IS NOT NULL)
+      AND (v.enviada_en IS NOT NULL OR n.id_version_publica IS NOT NULL) ${equipo}
       ${estado === 'todos' ? Prisma.empty : Prisma.sql`AND v.estado_trabajo = ${estado}`}
       ${buscar === undefined ? Prisma.empty : Prisma.sql`AND v.titulo ILIKE ${'%' + buscar + '%'}`}
       ${consulta.estado_publicacion === undefined ? Prisma.empty : Prisma.sql`AND n.estado_publicacion = ${consulta.estado_publicacion}`}
@@ -94,6 +129,21 @@ export class SupervisionService {
       ${consulta.id_seccion === undefined ? Prisma.empty : Prisma.sql`AND v.id_seccion = ${consulta.id_seccion}::uuid`}`;
     return this.prisma.$transaction(
       async (tx) => {
+        // Totales de la bandeja completa; no dependen de filtros ni paginación.
+        const [resumen] = await tx.$queryRaw<
+          Record<string, number>[]
+        >(Prisma.sql`
+          SELECT count(*) FILTER (WHERE v.estado_trabajo = 'pendiente_aprobacion')::int AS pendientes,
+            count(*) FILTER (WHERE n.estado_publicacion = 'programada')::int AS programada,
+            count(*) FILTER (WHERE n.estado_publicacion = 'publicada')::int AS publicada,
+            count(*) FILTER (WHERE n.estado_publicacion = 'despublicada')::int AS despublicada,
+            count(*) FILTER (WHERE n.estado_publicacion = 'expirada')::int AS expirada
+          FROM noticia n JOIN LATERAL (
+            SELECT estado_trabajo, enviada_en FROM version_noticia
+            WHERE id_noticia = n.id_noticia ${administrador ? Prisma.sql`AND estado_trabajo IN ('pendiente_aprobacion', 'cerrada')` : Prisma.empty} ORDER BY numero DESC LIMIT 1
+          ) v ON true WHERE n.enviada_papelera_en IS NULL
+            AND (v.enviada_en IS NOT NULL OR n.id_version_publica IS NOT NULL) ${equipo}
+        `);
         const [conteo] = await tx.$queryRaw<{ total: number }[]>(
           Prisma.sql`SELECT count(*)::int AS total ${origen}`,
         );
@@ -103,7 +153,7 @@ export class SupervisionService {
         const elementos = await tx.noticia.findMany({
           where: { id_noticia: { in: ids.map((n) => n.id_noticia) } },
           include: {
-            ...DETALLE,
+            ...(administrador ? DETALLE_ADMIN : DETALLE),
             editor: { select: { id_usuario: true, nombre_usuario: true } },
           },
           orderBy: [{ actualizada_en: 'asc' }, { id_noticia: 'asc' }],
@@ -112,6 +162,7 @@ export class SupervisionService {
           pagina,
           limite,
           total: conteo.total,
+          resumen,
           total_paginas: Math.ceil(conteo.total / limite),
           elementos,
         };
@@ -120,18 +171,40 @@ export class SupervisionService {
     );
   }
 
-  private async cargar(tx: Prisma.TransactionClient, id: string) {
+  private async cargar(
+    tx: Prisma.TransactionClient,
+    id: string,
+    actor?: string,
+  ) {
+    const cuenta = actor
+      ? await tx.usuario.findFirst({
+          where: { id_usuario: actor, activo: true },
+          include: { rol: true },
+        })
+      : null;
+    if (!cuenta || !['supervisor', 'superadmin'].includes(cuenta.rol.codigo))
+      throw new ForbiddenException('La cuenta no puede supervisar.');
+    const admin = cuenta.rol.codigo === 'superadmin';
     const noticia = await tx.noticia.findFirst({
       where: {
         id_noticia: id,
-        enviada_papelera_en: null,
-        OR: [
-          { versiones: { some: { enviada_en: { not: null } } } },
-          { id_version_publica: { not: null } },
-        ],
+        ...alcanceVersionesSupervision(admin),
       },
-      include: DETALLE,
+      include: admin ? DETALLE_ADMIN : DETALLE,
     });
+    if (noticia && actor) {
+      const editor = await tx.usuario.findUnique({
+        where: { id_usuario: noticia.id_usuario_editor },
+      });
+      if (
+        !cuenta ||
+        (cuenta.rol.codigo !== 'superadmin' && editor?.id_supervisor !== actor)
+      )
+        throw new NotFoundException(
+          'La noticia no está disponible para tu equipo.',
+        );
+    } else if (!actor)
+      throw new ForbiddenException('Se requiere una cuenta para supervisar.');
     if (!noticia)
       throw new NotFoundException(
         'La noticia no existe o no está disponible para supervisión.',
@@ -139,10 +212,10 @@ export class SupervisionService {
     return noticia;
   }
 
-  consultar(id: string) {
+  consultar(id: string, actor?: string) {
     return this.prisma.$transaction(
       async (tx) => {
-        const noticia = await this.cargar(tx, id);
+        const noticia = await this.cargar(tx, id, actor);
         const revisiones = await tx.revisionEditorial.findMany({
           where: { version: { id_noticia: id } },
           orderBy: [{ decidida_en: 'asc' }, { id_revision_editorial: 'asc' }],
@@ -171,15 +244,38 @@ export class SupervisionService {
     );
   }
 
-  historial(id: string, pagina: number, limite: number) {
+  historial(id: string, pagina: number, limite: number, actor?: string) {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.cargar(tx, id);
+        await this.cargar(tx, id, actor);
+        const cuenta = actor
+          ? await tx.usuario.findUnique({
+              where: { id_usuario: actor },
+              include: { rol: true },
+            })
+          : null;
+        const where: Prisma.EventoHistorialWhereInput = {
+          id_noticia: id,
+          ...(cuenta?.rol.codigo === 'superadmin'
+            ? {
+                OR: [
+                  { id_version_noticia: null },
+                  {
+                    version: {
+                      estado_trabajo: {
+                        in: ['pendiente_aprobacion', 'cerrada'],
+                      },
+                    },
+                  },
+                ],
+              }
+            : {}),
+        };
         const total = await tx.eventoHistorial.count({
-          where: { id_noticia: id },
+          where,
         });
         const elementos = await tx.eventoHistorial.findMany({
-          where: { id_noticia: id },
+          where,
           orderBy: [{ ocurrido_en: 'asc' }, { id_evento_historial: 'asc' }],
           take: limite,
           skip: (pagina - 1) * limite,
@@ -223,7 +319,7 @@ export class SupervisionService {
     return v;
   }
 
-  private resolver<T>(
+  resolver<T>(
     supervisor: string,
     id: string,
     operacion: (
@@ -233,13 +329,13 @@ export class SupervisionService {
   ) {
     return this.prisma.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT id_usuario FROM usuario WHERE id_usuario = ${supervisor}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id_usuario FROM usuario WHERE id_usuario = ${supervisor}::uuid OR id_usuario = (SELECT id_usuario_editor FROM noticia WHERE id_noticia = ${id}::uuid) ORDER BY id_usuario FOR UPDATE`;
         if (
           !(await tx.usuario.findFirst({
             where: {
               id_usuario: supervisor,
               activo: true,
-              rol: { codigo: 'supervisor' },
+              rol: { codigo: { in: ['supervisor', 'superadmin'] } },
             },
           }))
         )
@@ -248,7 +344,12 @@ export class SupervisionService {
           );
         // Comparte el bloqueo de noticia con guardados y envíos del Editor.
         await tx.$queryRaw`SELECT id_noticia FROM noticia WHERE id_noticia = ${id}::uuid AND enviada_papelera_en IS NULL FOR UPDATE`;
-        return operacion(tx, await this.cargar(tx, id));
+        const noticia = await this.cargar(tx, id, supervisor);
+        if (noticia.enviada_papelera_en)
+          throw new ConflictException(
+            'Restaura la noticia antes de gestionar su publicación.',
+          );
+        return operacion(tx, noticia);
       },
       { timeout: 10000 },
     );
@@ -361,7 +462,7 @@ export class SupervisionService {
   }
 
   async aprobar(supervisor: string, id: string, datos: AprobarRevisionDto) {
-    const previa = await this.cargar(this.prisma, id);
+    const previa = await this.cargar(this.prisma, id, supervisor);
     const v = this.pendiente(previa, datos.id_version_noticia);
     this.autorizacion(v, datos, new Date());
     // Verificar proveedores fuera de la transacción; revalidar identidad de la copia y catálogos dentro.
@@ -376,6 +477,13 @@ export class SupervisionService {
         errores: validacion.errores,
       });
     return this.resolver(supervisor, id, async (tx, actual) => {
+      if (
+        actual.estado_publicacion === 'despublicada' &&
+        !datos.confirmar_republicacion
+      )
+        throw new ConflictException(
+          'Confirma explícitamente la republicación de esta noticia retirada.',
+        );
       const version = this.pendiente(actual, datos.id_version_noticia);
       if (JSON.stringify(actual) !== JSON.stringify(previa))
         throw new ConflictException(
@@ -437,7 +545,7 @@ export class SupervisionService {
           where: { id_noticia: id },
           data: {
             actualizada_en: ahora,
-            ...(actual.id_version_publica
+            ...(actual.estado_publicacion === 'publicada'
               ? {}
               : { estado_publicacion: 'programada' }),
           },
@@ -466,6 +574,8 @@ export class SupervisionService {
             id_version_publica: version.id_version_noticia,
             publicada_en:
               actual.estado_publicacion === 'publicada' &&
+              (!actual.retiro_programado_en ||
+                actual.retiro_programado_en > ahora) &&
               actual.id_version_publica
                 ? (actual.publicada_en ?? ahora)
                 : ahora,

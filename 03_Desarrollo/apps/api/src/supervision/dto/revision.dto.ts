@@ -47,6 +47,10 @@ export class DevolverRevisionDto {
   observaciones!: string;
 }
 export class AprobarRevisionDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsBoolean()
+  confirmar_republicacion?: boolean;
+
   @IsUUID()
   id_version_noticia!: string;
 

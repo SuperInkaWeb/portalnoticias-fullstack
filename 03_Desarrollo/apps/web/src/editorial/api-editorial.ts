@@ -37,7 +37,7 @@ export async function apiEditorial<T>(
     method: metodo,
     privada: true,
     signal,
-    timeoutMs: formulario ? 60000 : 30000,
+    timeoutMs: ruta.startsWith('administracion/importacion-institucional/') ? 75000 : formulario ? 60000 : 30000,
     headers:
       datos && !formulario ? { "Content-Type": "application/json" } : undefined,
     body: datos === undefined ? undefined : formulario ? datos : cuerpoJson,
@@ -50,7 +50,7 @@ export async function apiEditorial<T>(
     if (respuesta.status === 413) {
       throw new ErrorEditorial(
         413,
-        formulario
+        ruta.startsWith('administracion/importacion-institucional/') ? 'El manifiesto supera el tamaño máximo permitido.' : formulario
           ? ruta === "multimedia/imagenes/preparar"
             ? "El original supera 10 MB. Selecciona un archivo más pequeño."
             : "La imagen supera el tamaño permitido. Utiliza un archivo de hasta 2 MB."

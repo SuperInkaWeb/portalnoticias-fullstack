@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { ConfiguracionPublicaContext } from "../configuracion/publica";
 
 type Metadatos = {
   titulo: string;
@@ -16,9 +17,10 @@ export function useMetadatosPublicos({
   imagen,
   publicada,
 }: Metadatos) {
+  const { nombre_portal } = useContext(ConfiguracionPublicaContext);
   useEffect(() => {
     const tituloAnterior = document.title;
-    document.title = titulo + " · Portal de Noticias";
+    document.title = titulo + " · " + nombre_portal;
     const restaurar: (() => void)[] = [];
     const meta = (
       atributo: "name" | "property",
@@ -50,11 +52,15 @@ export function useMetadatosPublicos({
     meta("property", "og:description", descripcion);
     meta("property", "og:type", publicada ? "article" : "website");
     meta("property", "og:url", window.location.href);
-    meta("property", "og:image", imagen);
+    meta(
+      "property",
+      "og:image",
+      imagen ? new URL(imagen, window.location.origin).href : undefined,
+    );
     meta("property", "article:published_time", publicada);
     return () => {
       document.title = tituloAnterior;
       restaurar.forEach((accion) => accion());
     };
-  }, [titulo, descripcion, noIndexar, imagen, publicada]);
+  }, [titulo, descripcion, noIndexar, imagen, publicada, nombre_portal]);
 }

@@ -124,9 +124,7 @@ describe("Bandeja y permisos de Supervisor", () => {
       />,
     );
     await screen.findByText("Ana Editora");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Publicadas" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Publicadas" }));
     await waitFor(() =>
       expect(
         fetchPrueba.mock.calls.some(([u]) =>
@@ -162,7 +160,7 @@ describe("Bandeja y permisos de Supervisor", () => {
       screen.queryByRole("link", { name: "Catálogos" }),
     ).not.toBeInTheDocument();
   });
-  it.each(["editor", "superadmin"])(
+  it.each(["editor"])(
     "el rol %s no monta rutas de supervisión aunque escriba el hash",
     async (rol) => {
       window.history.replaceState({}, "", "/#revision/" + idNoticiaPrueba);
@@ -194,9 +192,7 @@ describe("Bandeja y permisos de Supervisor", () => {
     await screen.findByText("Ana Editora");
     expect(
       fetchPrueba.mock.calls.some(([u]) =>
-        String(u).includes(
-          "estado_trabajo=pendiente_aprobacion&pagina=1&limite=5",
-        ),
+        String(u).includes("estado_trabajo=todos&pagina=1&limite=5"),
       ),
     ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
@@ -380,7 +376,7 @@ describe("Consulta y decisiones", () => {
       destacar: false,
     });
   });
-  it("autoriza fechas de Ecuador, retiro y posición de destacado", async () => {
+  it("autoriza fechas de Perú, retiro y posición de destacado", async () => {
     const n = pendiente();
     n.versiones[0].modalidad_propuesta = "programada";
     abrirDecision("aprobar", n);
@@ -594,18 +590,17 @@ describe("Consulta y decisiones", () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(cerrar).not.toHaveBeenCalled();
-    vi.mocked(window.confirm).mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Descartar y cerrar" }));
     expect(cerrar).toHaveBeenCalled();
     expect(fetchPrueba).not.toHaveBeenCalled();
   });
   it("abre la ayuda como ventana sin enviar la decisión", () => {
     abrirDecision();
     fireEvent.click(
-      screen.getByRole("button", { name: "Ayuda del formulario" }),
+      screen.getByRole("button", { name: "Cómo aprobar y publicar una noticia" }),
     );
     expect(
-      screen.getByRole("dialog", { name: "Ayuda del formulario" }),
+      screen.getByRole("dialog", { name: "Cómo aprobar y publicar una noticia" }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
     expect(fetchPrueba).not.toHaveBeenCalled();
@@ -648,4 +643,119 @@ describe("Observaciones para el Editor", () => {
       screen.getByRole("button", { name: "Reenviar a revisión" }),
     ).toBeEnabled();
   });
+});
+
+describe("Resumen y ayuda contextual de supervisión", () => {
+  it("muestra totales completos y aplica la vista seleccionada sin contarlos desde las filas", async () => {
+    fetchPrueba.mockImplementation(async (url) =>
+      respuesta(
+        catalogoPrueba(String(url)) ?? {
+          ...pagina(),
+          resumen: {
+            pendientes: 12,
+            programada: 4,
+            publicada: 8,
+            despublicada: 2,
+            expirada: 3,
+          },
+        },
+      ),
+    );
+    render(
+      <BandejaRevision
+        actividad={actividad}
+        accesoRechazado={accesoRechazado}
+      />,
+    );
+    await screen.findByText("Ana Editora");
+    const tarjetas = screen.getByRole("navigation", {
+      name: "Vistas rápidas de revisión",
+    });
+    expect(within(tarjetas).getByText("12")).toBeInTheDocument();
+    const programadas = within(tarjetas).getByRole("button", {
+      name: /Programadas/,
+    });
+    fireEvent.click(programadas);
+    await waitFor(() =>
+      expect(
+        fetchPrueba.mock.calls.some(
+          ([u]) =>
+            String(u).includes("estado_trabajo=todos") &&
+            String(u).includes("estado_publicacion=programada"),
+        ),
+      ).toBe(true),
+    );
+    await screen.findByText("Ana Editora");
+    expect(within(tarjetas).getByText("12")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "¿Qué significa cada estado en la bandeja de revisión?",
+      }),
+    );
+    const ayuda = screen.getByRole("dialog", {
+      name: "¿Qué significa cada estado en la bandeja de revisión?",
+    });
+    expect(
+      within(ayuda).getByText(/Envío que puedes aprobar o devolver/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(ayuda).getByRole("button", { name: "Entendido" }));
+    expect(ayuda).not.toHaveAttribute("open");
+  });
+});
+it("limpiar filtros consulta todos los estados sin búsqueda", async () => {
+  fetchPrueba.mockImplementation(async (url) =>
+    respuesta(catalogoPrueba(String(url)) ?? pagina()),
+  );
+  render(
+    <BandejaRevision actividad={actividad} accesoRechazado={accesoRechazado} />,
+  );
+  await screen.findByText("Ana Editora");
+  fireEvent.change(screen.getByLabelText("Buscar por título"), {
+    target: { value: "feria" },
+  });
+  fireEvent.change(screen.getByLabelText("Estado de publicación"), {
+    target: { value: "publicada" },
+  });
+  fireEvent.change(screen.getByLabelText("Sección"), {
+    target: { value: "s1" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+  expect(screen.getByLabelText("Estado de trabajo")).toHaveValue("todos");
+  expect(screen.getByLabelText("Buscar por título")).toHaveValue("");
+  expect(screen.getByLabelText("Estado de publicación")).toHaveValue("");
+  expect(screen.getByLabelText("Sección")).toHaveValue("");
+  await waitFor(() =>
+    expect(
+      fetchPrueba.mock.calls.some(([u]) =>
+        String(u).endsWith(
+          "supervision/noticias?estado_trabajo=todos&pagina=1&limite=5",
+        ),
+      ),
+    ).toBe(true),
+  );
+});
+it("conserva la tabla y los totales mientras actualiza la bandeja", async () => {
+  fetchPrueba.mockImplementation(async (url) =>
+    respuesta(catalogoPrueba(String(url)) ?? pagina()),
+  );
+  render(
+    <BandejaRevision actividad={actividad} accesoRechazado={accesoRechazado} />,
+  );
+  await screen.findByText("Ana Editora");
+  let completar!: (r: Response) => void;
+  fetchPrueba.mockImplementation((url) => {
+    const catalogo = catalogoPrueba(String(url));
+    return catalogo
+      ? Promise.resolve(respuesta(catalogo))
+      : new Promise<Response>((resolver) => {
+          completar = resolver;
+        });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Actualizar bandeja" }));
+  expect(screen.getByText("Ana Editora")).toBeInTheDocument();
+  expect(screen.queryByText("Actualizando bandeja…")).not.toBeInTheDocument();
+  expect(screen.getByRole("table")).toBeInTheDocument();
+  await act(async () => completar(respuesta(pagina(1, 0))));
+  await screen.findByText("No hay temas para estos filtros");
+  expect(screen.queryByText("Ana Editora")).not.toBeInTheDocument();
 });

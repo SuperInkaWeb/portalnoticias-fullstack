@@ -37,6 +37,7 @@ conPostgres('Día 14: envío, reenvío e historial con PostgreSQL', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   const usuarios = [randomUUID(), randomUUID()];
+  const responsable = randomUUID();
   const seccion = randomUUID();
   const categoria = randomUUID();
   const firma = randomUUID();
@@ -178,11 +179,27 @@ conPostgres('Día 14: envío, reenvío e historial con PostgreSQL', () => {
         identificador_externo: id_recurso_multimedia,
         ubicacion: `https://res.cloudinary.com/prueba-dia14/image/upload/${id_recurso_multimedia}.jpg`,
         formato: 'jpeg',
-        ancho_px: 1200,
-        alto_px: 675,
+        ancho_px: 1280,
+        alto_px: 720,
         tamano_bytes: 20000,
         credito_origen: 'Autor',
       })),
+    });
+    await prisma.usuario.create({
+      data: {
+        id_usuario: responsable,
+        id_rol: (
+          await prisma.rol.findUniqueOrThrow({
+            where: { codigo: 'supervisor' },
+          })
+        ).id_rol,
+        nombre_usuario: 'Supervisor prueba día 14',
+        activo: true,
+      },
+    });
+    await prisma.usuario.updateMany({
+      where: { id_usuario: { in: usuarios } },
+      data: { id_supervisor: responsable },
     });
     app = modulo.createNestApplication();
     app.useLogger(false);
@@ -626,6 +643,7 @@ conPostgres('Día 14: envío, reenvío e historial con PostgreSQL', () => {
           .mockRejectedValueOnce(new Error('Fallo de auditoría'));
         try {
           return await operacion(tx);
+          await prisma.usuario.delete({ where: { id_usuario: responsable } });
         } finally {
           evento.mockRestore();
         }

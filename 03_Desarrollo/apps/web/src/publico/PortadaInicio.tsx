@@ -8,28 +8,31 @@ import { urlImagen } from "../editorial/seguridad-html";
 export function TarjetaPublica({
   noticia: n,
   consulta = "pagina=1&limite=10",
+  compacta = false,
 }: {
   noticia: NoticiaPublica;
   consulta?: string;
+  compacta?: boolean;
 }) {
+  const [imagenFallida, setImagenFallida] = useState<string | undefined>();
   const imagen = n.mostrar_portada_en_tarjeta
     ? urlImagen(n.portada?.url)
     : undefined;
   const href = "#publico/noticia/" + n.slug + "?" + consulta;
+  const mostrarImagen = imagen && imagen !== imagenFallida;
   return (
     <article
-      className={"tarjeta-publica" + (!imagen ? " tarjeta-sin-foto" : "")}
+      className={"tarjeta-publica" + (compacta ? " tarjeta-portada-compacta" : "") + (!mostrarImagen ? " tarjeta-sin-foto" : "")}
     >
-      {imagen && (
-        <a href={href} tabIndex={-1} aria-hidden="true">
+      {mostrarImagen && (
           <img
             className="foto-tarjeta-publica"
             src={imagen}
-            alt=""
+            alt={n.portada?.texto_alternativo ?? ""}
             loading="lazy"
             referrerPolicy="no-referrer"
+            onError={() => setImagenFallida(imagen)}
           />
-        </a>
       )}
       <div className="texto-tarjeta-publica">
         <p className="categoria-publica">
@@ -45,11 +48,8 @@ export function TarjetaPublica({
           {n.autores.map((a) => a.nombre_publico_autor).join(" · ")}
         </p>
         <time dateTime={n.publicada_en}>
-          {mostrarFechaEditorial(n.publicada_en)} · Ecuador
+          {mostrarFechaEditorial(n.publicada_en)} · Perú
         </time>
-        <a className="leer-publico" href={href} aria-label={"Leer " + n.titulo}>
-          Leer noticia <span aria-hidden="true">↗</span>
-        </a>
       </div>
     </article>
   );
@@ -96,42 +96,28 @@ export function PortadaInicio() {
       </div>
     );
   if (!datos) return null;
-  const publicaciones = datos.secciones.flatMap((s) => s.noticias);
+  const publicaciones = datos.secciones.flatMap((s) => s.noticias).sort(
+    (a, b) => Date.parse(b.publicada_en) - Date.parse(a.publicada_en),
+  );
   const principal =
     datos.destacados[0] ??
-    [...publicaciones].sort(
-      (a, b) => Date.parse(b.publicada_en) - Date.parse(a.publicada_en),
-    )[0];
-  const secundarias = datos.destacados.slice(1);
-  const dia = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
-  const desde = new Date(dia + "T00:00:00-05:00");
-  const hoy = new URLSearchParams({
-    pagina: "1",
-    limite: "10",
-    desde: desde.toISOString(),
-    hasta: new Date(desde.getTime() + 86400000).toISOString(),
-  });
+    publicaciones[0];
+  const secundarios = new Map(publicaciones.map(n => [n.id_noticia, n]));
+  if (principal) secundarios.delete(principal.id_noticia);
+  const hayMasDestacados = datos.destacados.length > 1;
+  const secundarias = hayMasDestacados
+    ? datos.destacados.slice(1)
+    : [...secundarios.values()].slice(0, 3);
+  const idsSecundarias = new Set(secundarias.map((n) => n.id_noticia));
   return (
     <div className="portada-inicio">
       {principal ? (
         <section aria-labelledby="titulo-destacados">
-          <h2 id="titulo-destacados">En portada</h2>
-          <div
-            className={
-              "portada-principal" +
-              (secundarias.length ? " con-secundarias" : "")
-            }
-          >
+          <h1 id="titulo-destacados">Destacadas</h1>
+          <div className="portada-principal">
             <div className="noticia-principal">
               <TarjetaPublica noticia={principal} />
             </div>
-            {!!secundarias.length && (
-              <aside className="mas-destacados" aria-label="Más destacados">
-                {secundarias.map((n) => (
-                  <TarjetaPublica key={n.id_noticia} noticia={n} />
-                ))}
-              </aside>
-            )}
           </div>
         </section>
       ) : (
@@ -139,19 +125,23 @@ export function PortadaInicio() {
           Todavía no hay publicaciones. Las noticias aprobadas aparecerán aquí.
         </p>
       )}
-      {principal && (
-        <div className="publicado-hoy">
-          <div>
-            <strong>Publicado hoy</strong>
-            <p>Las noticias más recientes de esta edición.</p>
+      {!!secundarias.length && (
+        <section className="bloque-secundarias" aria-labelledby="titulo-secundarias">
+          <div className="cabecera-listado-publico">
+            <h2 id="titulo-secundarias">{hayMasDestacados ? "Más destacados" : "Últimas noticias"}</h2>
+            <a href="#publico">Ver todas <span aria-hidden="true">→</span></a>
           </div>
-          <a href={"#publico?" + hoy.toString()}>
-            Ver noticias de hoy <span aria-hidden="true">→</span>
-          </a>
-        </div>
+          <div className="rejilla-publica rejilla-seccion-portada">
+            {secundarias.map((n) => <TarjetaPublica key={n.id_noticia} noticia={n} compacta />)}
+          </div>
+        </section>
       )}
       {datos.secciones
         .filter((s) => s.noticias.length)
+        .map((s) => ({
+          ...s,
+          noticias: s.noticias.filter((n) => !idsSecundarias.has(n.id_noticia)),
+        }))
         .map((s) => (
           <section
             key={s.id_seccion}
@@ -169,27 +159,21 @@ export function PortadaInicio() {
                 Ver sección
               </a>
             </div>
-            <div className="rejilla-publica rejilla-seccion-portada">
+            {!!s.noticias.length && <div className="rejilla-publica rejilla-seccion-portada">
               {s.noticias.map((n) => (
                 <TarjetaPublica
                   key={n.id_noticia}
                   noticia={n}
+                  compacta
                   consulta={
                     "pagina=1&limite=10&id_seccion=" +
                     encodeURIComponent(s.id_seccion)
                   }
                 />
               ))}
-            </div>
+            </div>}
           </section>
         ))}
-      {principal && (
-        <div className="fin-portada">
-          <a href="#publico">
-            Explorar todas las noticias <span aria-hidden="true">→</span>
-          </a>
-        </div>
-      )}
     </div>
   );
 }

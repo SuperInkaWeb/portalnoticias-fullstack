@@ -2,6 +2,13 @@ import DOMPurify from "dompurify";
 export function urlImagen(
   valor: string | null | undefined,
 ): string | undefined {
+  if (
+    valor &&
+    /^\/api\/(?:multimedia\/imagenes\/[0-9a-f-]{36}\/contenido|publico\/imagenes\/[0-9a-f-]{36})$/i.test(
+      valor,
+    )
+  )
+    return valor;
   try {
     const url = new URL(valor ?? "");
     return url.protocol === "https:" &&
@@ -96,8 +103,14 @@ export function htmlSeguro(html: string) {
       video.setAttribute("loading", "lazy");
       video.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
       video.setAttribute("allowfullscreen", "");
-      video.setAttribute("allow", "encrypted-media; picture-in-picture; fullscreen");
-      video.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
+      video.setAttribute(
+        "allow",
+        "encrypted-media; picture-in-picture; fullscreen",
+      );
+      video.setAttribute(
+        "sandbox",
+        "allow-scripts allow-same-origin allow-presentation",
+      );
       video.setAttribute(
         "title",
         video.getAttribute("title") || "Vídeo de YouTube",

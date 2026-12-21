@@ -77,7 +77,7 @@ describe('Autorización del portal (e2e)', () => {
   it.each([
     ['editor', 200, 403, 403],
     ['supervisor', 403, 200, 403],
-    ['superadmin', 403, 403, 200],
+    ['superadmin', 403, 200, 200],
     ['desconocido', 403, 403, 403],
   ])(
     'aplica la matriz para %s',

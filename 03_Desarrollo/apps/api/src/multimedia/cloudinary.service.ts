@@ -1,13 +1,33 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, Injectable } from '@nestjs/common';
 import { v2 as cloudinary, type UploadApiResponse } from 'cloudinary';
 import { randomUUID } from 'node:crypto';
 import { config } from 'dotenv';
 import { resolve } from 'node:path';
 
+type MetricaProveedor = { usado: number | null; limite: number | null };
+type UsoProveedor = {
+  consultado_en: string;
+  actualizado_en: string | null;
+  plan: string | null;
+  almacenamiento: MetricaProveedor;
+  transferencia: MetricaProveedor;
+  transformaciones: MetricaProveedor;
+  creditos: MetricaProveedor;
+};
+function numeroProveedor(valor: unknown) {
+  return typeof valor === 'number' && Number.isFinite(valor) && valor >= 0 ? valor : null;
+}
+function metricaProveedor(valor: unknown): MetricaProveedor {
+  const campos = (valor ?? {}) as Record<string, unknown>;
+  return { usado: numeroProveedor(campos.usage), limite: numeroProveedor(campos.limit) };
+}
+
 @Injectable()
 export class CloudinaryService {
+  private usoAnterior: UsoProveedor | null = null;
+  private siguienteConsulta = 0;
+  private consultaUso?: Promise<{ datos: UsoProveedor | null; desactualizado: boolean }>;
   readonly espacio: string;
-  private readonly logger = new Logger(CloudinaryService.name);
   private readonly credenciales: {
     cloud_name: string;
     api_key: string;
@@ -43,8 +63,39 @@ export class CloudinaryService {
     }
   }
 
-  async subirImagen(buffer: Buffer): Promise<UploadApiResponse> {
-    const identificador = `portal-noticias/editorial/${randomUUID()}`;
+  consultarUso() {
+    if (this.consultaUso) return this.consultaUso;
+    if (Date.now() < this.siguienteConsulta)
+      return Promise.resolve({ datos: this.usoAnterior, desactualizado: !this.usoAnterior ||
+        Date.now() - Date.parse(this.usoAnterior.consultado_en) >= 600_000 });
+    this.consultaUso = this.leerUso().finally(() => { this.consultaUso = undefined; });
+    return this.consultaUso;
+  }
+
+  private async leerUso() {
+    try {
+      const r = await cloudinary.api.usage({ ...this.credenciales, timeout: 10000 }) as Record<string, unknown>;
+      this.usoAnterior = {
+        consultado_en: new Date().toISOString(),
+        actualizado_en: typeof r.last_updated === 'string' ? r.last_updated : null,
+        plan: typeof r.plan === 'string' ? r.plan : null,
+        almacenamiento: metricaProveedor(r.storage),
+        transferencia: metricaProveedor(r.bandwidth),
+        transformaciones: metricaProveedor(r.transformations),
+        creditos: metricaProveedor(r.credits),
+      };
+      this.siguienteConsulta = Date.now() + 600_000;
+      return { datos: this.usoAnterior, desactualizado: false };
+    } catch {
+      this.siguienteConsulta = Date.now() + 600_000;
+      return { datos: this.usoAnterior, desactualizado: true };
+    }
+  }
+
+  async subirImagen(
+    buffer: Buffer,
+    identificador = `portal-noticias/editorial/${randomUUID()}`,
+  ): Promise<UploadApiResponse> {
     try {
       const resultado = await new Promise<UploadApiResponse>(
         (resolve, reject) => {
@@ -53,7 +104,7 @@ export class CloudinaryService {
               ...this.credenciales,
               public_id: identificador,
               resource_type: 'image',
-              type: 'upload',
+              type: 'authenticated',
               overwrite: false,
               allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
               timeout: 15000,
@@ -74,22 +125,36 @@ export class CloudinaryService {
       return resultado;
     } catch {
       // El proveedor puede haber recibido el archivo aunque falle la respuesta.
-      await this.limpiarCargaFallida(identificador);
+      // El servicio registra la operación y reconcilia el identificador tras el plazo de seguridad.
       throw new BadGatewayException('No se pudo subir la imagen a Cloudinary.');
     }
   }
 
-  async eliminarCargaReciente(identificador: string): Promise<void> {
+  async eliminarCargaReciente(
+    identificador: string,
+    entrega: 'upload' | 'authenticated' = 'authenticated',
+  ): Promise<void> {
     if (!/^portal-noticias\/editorial\/[0-9a-f-]{36}$/i.test(identificador)) {
       throw new BadGatewayException(
         'El identificador de la carga no es válido.',
       );
     }
+    return this.eliminarRecurso(identificador, entrega);
+  }
+
+  async eliminarInstitucional(identificador: string): Promise<void> {
+    if (!/^portal-noticias\/institucional\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identificador)) {
+      throw new BadGatewayException('El identificador institucional no es válido.');
+    }
+    return this.eliminarRecurso(identificador, 'authenticated');
+  }
+
+  private async eliminarRecurso(identificador: string, entrega: 'upload' | 'authenticated') {
     try {
       const opciones = {
         ...this.credenciales,
         resource_type: 'image' as const,
-        type: 'upload' as const,
+        type: entrega,
         invalidate: true,
         timeout: 15000,
       };
@@ -107,13 +172,39 @@ export class CloudinaryService {
     }
   }
 
-  async limpiarCargaFallida(identificador: string): Promise<void> {
+  async descargarImagen(
+    identificador: string,
+    formato: string,
+    entrega: 'upload' | 'authenticated',
+  ): Promise<Buffer> {
     try {
-      await this.eliminarCargaReciente(identificador);
+      const url = cloudinary.utils.private_download_url(
+        identificador,
+        formato === 'jpeg' ? 'jpg' : formato,
+        {
+          ...this.credenciales,
+          resource_type: 'image',
+          type: entrega,
+          expires_at: Math.floor(Date.now() / 1000) + 60,
+          attachment: false,
+        },
+      );
+      const respuesta = await fetch(url, {
+        signal: AbortSignal.timeout(15000),
+        redirect: 'error',
+      });
+      if (!respuesta.ok || !respuesta.body) throw new Error();
+      const partes: Uint8Array[] = [];
+      let bytes = 0;
+      for await (const parte of respuesta.body) {
+        bytes += parte.length;
+        if (bytes > 2_000_000) throw new Error();
+        partes.push(parte);
+      }
+      return Buffer.concat(partes);
     } catch {
-      // Solo identificadores de operación: nunca credenciales ni errores del SDK.
-      this.logger.error(
-        `Carga pendiente de limpieza: ${this.espacio}/${identificador}`,
+      throw new BadGatewayException(
+        'No se pudo entregar la imagen. Intenta nuevamente.',
       );
     }
   }

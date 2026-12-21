@@ -1,3 +1,4 @@
+import { DialogoCatalogo } from "./DialogoCatalogo";
 import {
   act,
   fireEvent,
@@ -142,7 +143,9 @@ describe("Administración de catálogos", () => {
     expect(await within(d).findByRole("alert")).toHaveTextContent(
       "Está asociado a noticias",
     );
-    expect(screen.getByRole("button", {name:"Editar categoría Teatro"})).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Editar categoría Teatro" }),
+    ).toBeInTheDocument();
   });
   it("protege los datos al cerrar, comunica cambios y devuelve el foco al cancelar", async () => {
     const cambios = vi.fn();
@@ -388,13 +391,13 @@ describe("Administración de catálogos", () => {
   it("muestra la ayuda en otra ventana y cancelar no envía cambios", async () => {
     await abrirCatalogos();
     expect(
-      screen.queryByRole("button", { name: "Ayuda del formulario" }),
+      screen.queryByRole("button", { name: "Cómo configurar la sección" }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Crear sección" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Ayuda del formulario" }),
+      screen.getByRole("button", { name: "Cómo configurar la sección" }),
     );
-    const ayuda = screen.getByRole("dialog", { name: "Ayuda del formulario" });
+    const ayuda = screen.getByRole("dialog", { name: "Cómo configurar la sección" });
     expect(ayuda).toHaveAttribute("open");
     fireEvent.click(within(ayuda).getByRole("button", { name: "Entendido" }));
     expect(ayuda).not.toHaveAttribute("open");
@@ -512,3 +515,40 @@ describe("Acceso al módulo desde el panel", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+it.each(["categoria", "seccion", "etiqueta"] as const)(
+  "permite cancelar y cerrar la eliminación de %s sin confirmar el nombre",
+  (tipo) => {
+    const cerrar = vi.fn();
+    render(
+      <DialogoCatalogo
+        edicion={{
+          modo: "eliminar",
+          tipo,
+          id: "prueba",
+          nombre: "Nombre original",
+          activo: false,
+        }}
+        cerrar={cerrar}
+        guardado={vi.fn()}
+        eliminado={vi.fn()}
+        accesoRechazado={vi.fn()}
+      />,
+    );
+    const modal = screen.getByRole("dialog", { name: new RegExp("Eliminar") });
+    fireEvent.click(
+      within(modal).getByRole("button", { name: "Cerrar formulario" }),
+    );
+    expect(cerrar).toHaveBeenCalledTimes(1);
+    fireEvent.change(
+      within(modal).getByLabelText("Escribe el nombre exacto para confirmar"),
+      { target: { value: "incompleto" } },
+    );
+    fireEvent.click(within(modal).getByRole("button", { name: "Cancelar" }));
+    expect(cerrar).toHaveBeenCalledTimes(2);
+    expect(
+      within(modal).getByRole("button", { name: "Eliminar" }),
+    ).toBeDisabled();
+    expect(fetchPrueba).not.toHaveBeenCalled();
+  },
+);

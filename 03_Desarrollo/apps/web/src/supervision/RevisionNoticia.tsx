@@ -1,3 +1,4 @@
+import { SolicitudesEditoriales } from "../editorial/SolicitudesEditoriales";
 import { useEffect, useState } from "react";
 import {
   apiEditorial,
@@ -17,10 +18,15 @@ import "./supervision.css";
 
 export function RevisionNoticia({
   id,
+  administracion = false,
   actividad,
   accesoRechazado,
   cambios,
-}: ContextoEditorial & { id: string; cambios: (v: boolean) => void }) {
+}: ContextoEditorial & {
+  id: string;
+  administracion?: boolean;
+  cambios: (v: boolean) => void;
+}) {
   const [noticia, setNoticia] = useState<NoticiaSupervision | null>(null),
     [clasificacion, setClasificacion] = useState(""),
     [cargando, setCargando] = useState(true),
@@ -84,7 +90,11 @@ export function RevisionNoticia({
     >
       <div className="titulo-editorial">
         <div>
-          <span className="etiqueta">Espacio del Supervisor</span>
+          <span className="etiqueta">
+            {administracion
+              ? "Administración de publicaciones"
+              : "Espacio del Supervisor"}
+          </span>
           <h1 id="titulo-revision">Revisar noticia</h1>
         </div>
         <div className="acciones-editoriales">
@@ -95,7 +105,9 @@ export function RevisionNoticia({
           >
             Actualizar estado
           </button>
-          <a href="#revision">Volver a la bandeja</a>
+          <a href={administracion ? "#publicaciones" : "#revision"}>
+            {administracion ? "Volver a publicaciones" : "Volver a la bandeja"}
+          </a>
         </div>
       </div>
       {mensaje && (
@@ -138,18 +150,17 @@ export function RevisionNoticia({
               Versión {noticia.versiones[0].numero}
             </span>
             <h2>{noticia.versiones[0].titulo}</h2>
-            <p>
-              <strong>
-                {estadosTrabajo[noticia.versiones[0].estado_trabajo] ??
-                  noticia.versiones[0].estado_trabajo}
-              </strong>{" "}
-              ·{" "}
-              {estadosPublicacion[noticia.estado_publicacion] ??
-                noticia.estado_publicacion}
+            <p className="estados-de-revision">
+              <span><strong>Trabajo: </strong>
+                {estadosTrabajo[noticia.versiones[0].estado_trabajo] ?? noticia.versiones[0].estado_trabajo}
+              </span>
+              <span><strong>Publicación: </strong>
+                {estadosPublicacion[noticia.estado_publicacion] ?? noticia.estado_publicacion}
+              </span>
             </p>
             <p>
               Enviada: {mostrarFechaEditorial(noticia.versiones[0].enviada_en)}{" "}
-              · hora de Ecuador
+              · hora de Perú
             </p>
             <p>
               El Supervisor revisa y decide; el contenido solo lo modifica el
@@ -157,6 +168,13 @@ export function RevisionNoticia({
             </p>
           </div>
           <EstadoPublicacion noticia={noticia} />
+          <SolicitudesEditoriales
+            id={id}
+            supervision
+            actividad={actividad}
+            accesoRechazado={accesoRechazado}
+            resuelta={recargar}
+          />
           <section
             className="bloque-editorial"
             aria-label="Horarios autorizados"
@@ -174,8 +192,8 @@ export function RevisionNoticia({
             </p>
             <p>
               Si una publicación programada tiene destacado, su posición debe
-              estar libre al ejecutarse. Si está ocupada, la programación
-              continúa pendiente.
+              estar libre al ejecutarse. Si está ocupada, la noticia se publica
+              sin destacado y se registra el conflicto.
             </p>
             {noticia.programaciones?.map((p) => (
               <article key={p.id_programacion_publicacion}>
@@ -186,6 +204,7 @@ export function RevisionNoticia({
                       pendiente: "Pendiente de ejecución",
                       ejecutada: "Ejecutada",
                       cancelada: "Cancelada",
+                      suspendida: "Suspendida",
                       expirada: "Vigencia finalizada sin publicar",
                     } as Record<string, string>
                   )[p.estado] ?? p.estado}
@@ -193,7 +212,7 @@ export function RevisionNoticia({
                 <p>
                   Publicación autorizada:{" "}
                   {mostrarFechaEditorial(p.publicacion_autorizada_en)} · hora de
-                  Ecuador.
+                  Perú.
                 </p>
                 <p>
                   {p.retiro_autorizado_en
@@ -221,6 +240,7 @@ export function RevisionNoticia({
                 </button>
               )}
           </section>
+          <div className="mesa-revision">
           <div id="lectura-revision" tabIndex={-1}>
             <ContenidoPrevio noticia={noticia} clasificacion={clasificacion} />
           </div>
@@ -289,6 +309,7 @@ export function RevisionNoticia({
               </p>
             )}
           </section>
+          </div>
           {!!noticia.revisiones?.length && (
             <details className="bloque-editorial decisiones-previas">
               <summary>Decisiones registradas</summary>
@@ -301,7 +322,7 @@ export function RevisionNoticia({
                   </h3>
                   <p>
                     {r.supervisor?.nombre_usuario ?? "Supervisor"} ·{" "}
-                    {mostrarFechaEditorial(r.decidida_en)} · hora de Ecuador
+                    {mostrarFechaEditorial(r.decidida_en)} · hora de Perú
                   </p>
                   {r.observaciones && (
                     <p className="observacion-texto">{r.observaciones}</p>

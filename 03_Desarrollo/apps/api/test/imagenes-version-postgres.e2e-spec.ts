@@ -120,8 +120,8 @@ conPostgres('Día 12 - imágenes por versión con PostgreSQL', () => {
         ubicacion: 'https://res.cloudinary.com/prueba/image/upload/fixture.png',
         formato: 'png',
         tamano_bytes: 51205,
-        ancho_px: 1200,
-        alto_px: 675,
+        ancho_px: 1280,
+        alto_px: 720,
         credito_origen: 'Crédito original compartido',
       })),
     });
@@ -157,8 +157,8 @@ conPostgres('Día 12 - imágenes por versión con PostgreSQL', () => {
         proveedor: 'cloudinary',
         formato: 'png',
         tamano_bytes: 51205,
-        ancho_px: 1200,
-        alto_px: 675,
+        ancho_px: 1280,
+        alto_px: 720,
       },
     });
   });
@@ -265,8 +265,8 @@ conPostgres('Día 12 - imágenes por versión con PostgreSQL', () => {
   });
 
   it.each([
-    { ancho_px: 1199, alto_px: 675 },
-    { ancho_px: 1200, alto_px: 674 },
+    { ancho_px: 1199, alto_px: 720 },
+    { ancho_px: 1280, alto_px: 674 },
   ])(
     'rechaza portada insuficiente %j y permite esa imagen en contenido',
     async (dimensiones) => {
@@ -306,7 +306,7 @@ conPostgres('Día 12 - imágenes por versión con PostgreSQL', () => {
           proveedor: 'cloudinary',
           formato: 'png',
           tamano_bytes: 51205,
-          ancho_px: 1200,
+          ancho_px: 1280,
           ...cambio,
         },
       });

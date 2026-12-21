@@ -1,3 +1,5 @@
+import { IndicadorActualizacion } from "../editorial/IndicadorActualizacion";
+import { Ayuda } from "../editorial/Ayuda";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -14,7 +16,7 @@ import "../temas/mis-temas.css";
 import "./supervision.css";
 const inicial = {
   buscar: "",
-  estado: "pendiente_aprobacion",
+  estado: "todos",
   publicacion: "",
   seccion: "",
 };
@@ -31,13 +33,13 @@ export function BandejaRevision({
   const [cargando, setCargando] = useState(true),
     [error, setError] = useState(""),
     [recarga, setRecarga] = useState(0);
+  const [estadoMostrado, setEstadoMostrado] = useState(inicial.estado);
   const resumen = useRef<HTMLParagraphElement>(null),
     enfocar = useRef(false);
   useEffect(() => {
     const c = new AbortController();
     setCargando(true);
     setError("");
-    setDatos(null);
     const q = new URLSearchParams({
       estado_trabajo: consulta.estado,
       pagina: String(consulta.pagina),
@@ -57,6 +59,7 @@ export function BandejaRevision({
           return;
         }
         setDatos(r);
+        setEstadoMostrado(consulta.estado);
         setSecciones(s);
         actividad();
       })
@@ -73,7 +76,7 @@ export function BandejaRevision({
   }, [consulta, recarga, actividad, accesoRechazado]);
   useEffect(() => {
     if (datos && enfocar.current) {
-      resumen.current?.focus();
+      resumen.current?.focus({ preventScroll: true });
       enfocar.current = false;
     }
   }, [datos]);
@@ -83,7 +86,11 @@ export function BandejaRevision({
     setConsulta({ ...filtros, pagina: 1, limite: consulta.limite });
   }
   return (
-    <section className="mis-temas supervision" aria-labelledby="titulo-bandeja">
+    <section
+      className="mis-temas supervision"
+      aria-labelledby="titulo-bandeja"
+      aria-busy={cargando}
+    >
       <div className="titulo-temas">
         <div>
           <span className="etiqueta">Espacio del Supervisor</span>
@@ -92,6 +99,7 @@ export function BandejaRevision({
             Revisa los envíos del equipo y registra tus decisiones editoriales.
           </p>
         </div>
+        <div className="acciones-cabecera-temas">
         <button
           className="boton-secundario"
           disabled={cargando}
@@ -99,52 +107,16 @@ export function BandejaRevision({
         >
           Actualizar bandeja
         </button>
+        </div>
       </div>
-      <details className="guia-estados">
-        <summary>¿Qué significa cada estado?</summary>
-        <dl>
-          <dt>Pendiente de aprobación</dt>
-          <dd>
-            Envío que puedes aprobar o devolver. El Editor no puede modificarlo.
-          </dd>
-          <dt>Devuelta</dt>
-          <dd>
-            El Editor debe corregir las observaciones y reenviar. Ya no requiere
-            una decisión hasta el reenvío.
-          </dd>
-          <dt>Cerrada</dt>
-          <dd>
-            Versión aprobada e inmutable. Consulta si está publicada o tiene una
-            programación autorizada.
-          </dd>
-          <dt>Programada</dt>
-          <dd>
-            Publicación aprobada pendiente de su horario. El servidor comprueba
-            los horarios cada 30 segundos mientras está encendido.
-          </dd>
-          <dt>Publicada</dt>
-          <dd>
-            La versión pública está visible mientras siga vigente. Su estado es
-            independiente de una corrección en borrador.
-          </dd>
-          <dt>Despublicada</dt>
-          <dd>
-            Retirada por el Supervisor, con motivo en el historial. Se conserva
-            internamente.
-          </dd>
-          <dt>Expirada</dt>
-          <dd>
-            La vigencia terminó y dejó de mostrarse al público. Su contenido se
-            conserva.
-          </dd>
-        </dl>
-        <p>
-          La bandeja inicia mostrando solo pendientes. Usa los filtros para
-          consultar otras etapas. El estado de publicación es independiente del
-          trabajo de la versión.
-        </p>
-      </details>
-      <nav className="vistas-revision" aria-label="Vistas rápidas de revisión">
+      <p className="alcance-resumen">
+        Resumen de toda la bandeja · selecciona una tarjeta para consultar sus
+        temas.
+      </p>
+      <nav
+        className="tarjetas-resumen resumen-supervision"
+        aria-label="Vistas rápidas de revisión"
+      >
         {[
           ["", "Pendientes"],
           ["programada", "Programadas"],
@@ -154,15 +126,16 @@ export function BandejaRevision({
         ].map(([valor, texto]) => (
           <button
             type="button"
-            className="boton-secundario"
+            className="tarjeta-revision"
             key={texto}
+            aria-label={texto}
             aria-pressed={
               consulta.publicacion === valor &&
               consulta.estado === (valor ? "todos" : "pendiente_aprobacion")
             }
             onClick={() => {
               const siguiente = {
-                ...filtros,
+                ...inicial,
                 estado: valor ? "todos" : "pendiente_aprobacion",
                 publicacion: valor,
               };
@@ -170,7 +143,9 @@ export function BandejaRevision({
               setConsulta({ ...siguiente, pagina: 1, limite: consulta.limite });
             }}
           >
-            {texto}
+            <span>{texto}</span>
+            <strong>{datos?.resumen?.[valor || "pendientes"] ?? "—"}</strong>
+            <small>Consultar temas →</small>
           </button>
         ))}
       </nav>
@@ -246,8 +221,9 @@ export function BandejaRevision({
           type="button"
           className="boton-secundario"
           onClick={() => {
-            setFiltros(inicial);
-            setConsulta({ ...inicial, pagina: 1, limite: consulta.limite });
+            const limpios = { ...inicial, estado: "todos" };
+            setFiltros(limpios);
+            setConsulta({ ...limpios, pagina: 1, limite: consulta.limite });
           }}
         >
           Limpiar filtros
@@ -277,7 +253,10 @@ export function BandejaRevision({
           </select>
         </div>
       </div>
-      {cargando && <p role="status">Cargando bandeja…</p>}
+      <IndicadorActualizacion
+        cargando={cargando}
+        mensaje={datos ? "Actualizando bandeja…" : "Cargando bandeja…"}
+      />
       {error && (
         <div role="alert" className="mensaje mensaje-denegada">
           <p>{error}</p>
@@ -289,18 +268,73 @@ export function BandejaRevision({
           </button>
         </div>
       )}
-      {datos && !cargando && !error && (
+      {datos && (
         <>
-          <p
-            ref={resumen}
-            tabIndex={-1}
-            className="resumen-temas"
-            role="status"
-          >
-            {datos.total}{" "}
-            {datos.total === 1 ? "tema encontrado" : "temas encontrados"} ·{" "}
-            {estadosTrabajo[consulta.estado] ?? "Todos los estados"}
-          </p>
+          <div className="cabecera-resultados-temas">
+            <p
+              ref={resumen}
+              tabIndex={-1}
+              className="resumen-temas"
+              role="status"
+            >
+              {datos.total}{" "}
+              {datos.total === 1 ? "tema encontrado" : "temas encontrados"} ·{" "}
+              {estadosTrabajo[estadoMostrado] ?? "Todos los estados"}
+            </p>
+            <Ayuda nombre="¿Qué significa cada estado en la bandeja de revisión?">
+              <p>
+                Como Supervisor puedes revisar los envíos de los Editores de tu equipo. Los borradores nunca enviados y los temas de Papelera quedan fuera de esta bandeja.
+              </p>
+              <p>
+                Las tarjetas cuentan toda tu bandeja, sin aplicar la búsqueda ni
+                la paginación. Al elegir una tarjeta se limpian los filtros
+                anteriores. Una noticia publicada puede tener una corrección
+                pendiente: los grupos no se suman como un total único.
+              </p>
+              <dl>
+                <dt>Pendiente de aprobación</dt>
+                <dd>
+                  Envío que puedes aprobar o devolver. El Editor no puede
+                  modificarlo.
+                </dd>
+                <dt>Devuelta</dt>
+                <dd>
+                  El Editor debe corregir las observaciones y reenviar. Ya no
+                  requiere una decisión hasta el reenvío.
+                </dd>
+                <dt>Cerrada</dt>
+                <dd>
+                  Versión aprobada e inmutable. Consulta si está publicada o
+                  tiene una programación autorizada.
+                </dd>
+                <dt>Programada</dt>
+                <dd>
+                  Publicación aprobada pendiente de su horario. El servidor
+                  comprueba las publicaciones aprobadas cuando llega su horario.
+                </dd>
+                <dt>Publicada</dt>
+                <dd>
+                  La versión pública está visible mientras siga vigente. Su
+                  estado es independiente de una corrección en borrador.
+                </dd>
+                <dt>Despublicada</dt>
+                <dd>
+                  Retirada por un responsable autorizado, con motivo en el historial. Se
+                  conserva internamente.
+                </dd>
+                <dt>Expirada</dt>
+                <dd>
+                  La vigencia terminó y dejó de mostrarse al público. Su
+                  contenido se conserva.
+                </dd>
+              </dl>
+              <p>
+                La bandeja inicia mostrando todos los estados. Usa los filtros
+                para consultar otras etapas. El estado de publicación es
+                independiente del trabajo de la versión.
+              </p>
+            </Ayuda>
+          </div>
           {datos.total === 0 ? (
             <div className="bloque-editorial">
               <h2>No hay temas para estos filtros</h2>
@@ -317,10 +351,10 @@ export function BandejaRevision({
                 </caption>
                 <thead>
                   <tr>
-                    <th>Título</th>
-                    <th>Editor</th>
-                    <th>Estado de trabajo</th>
-                    <th>Última actualización</th>
+                    <th scope="col">Título</th>
+                    <th scope="col">Editor</th>
+                    <th scope="col">Estado de trabajo</th>
+                    <th scope="col">Última actualización</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -330,15 +364,19 @@ export function BandejaRevision({
                       <tr key={n.id_noticia}>
                         <td>
                           <a href={"#revision/" + n.id_noticia}>{v.titulo}</a>
-                          <p>{v.resumen_breve}</p>
+                          <p className="resumen-registro-tema">
+                            {v.resumen_breve}
+                          </p>
+                          <small className="publicacion-tema">
+                            <strong>Publicación: </strong>
+                            {estadosPublicacion[n.estado_publicacion] ?? n.estado_publicacion}
+                          </small>
                           <small>
                             {v.formato
                               ? formatos[v.formato]
                               : "Formato por definir"}{" "}
                             ·{" "}
-                            {estadosPublicacion[n.estado_publicacion] ??
-                              n.estado_publicacion}{" "}
-                            · Versión {v.numero}
+                            Versión {v.numero}
                           </small>
                         </td>
                         <td data-label="Editor">
@@ -361,7 +399,7 @@ export function BandejaRevision({
                         </td>
                         <td data-label="Última actualización">
                           {mostrarFechaEditorial(n.actualizada_en)}
-                          <small>Hora de Ecuador</small>
+                          <small>Hora de Perú</small>
                         </td>
                       </tr>
                     );
@@ -377,7 +415,7 @@ export function BandejaRevision({
             >
               <button
                 className="boton-secundario"
-                disabled={consulta.pagina <= 1}
+                disabled={cargando || consulta.pagina <= 1}
                 onClick={() => {
                   enfocar.current = true;
                   setConsulta((x) => ({ ...x, pagina: x.pagina - 1 }));
@@ -390,7 +428,7 @@ export function BandejaRevision({
               </span>
               <button
                 className="boton-secundario"
-                disabled={consulta.pagina >= datos.total_paginas}
+                disabled={cargando || consulta.pagina >= datos.total_paginas}
                 onClick={() => {
                   enfocar.current = true;
                   setConsulta((x) => ({ ...x, pagina: x.pagina + 1 }));

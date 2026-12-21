@@ -233,7 +233,7 @@ describe("Mis temas del Editor", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
     await screen.findByText("Página 1 de 3");
-    expect(ultimaConsulta().get("pagina")).toBe("1");
+    await waitFor(() => expect(ultimaConsulta().get("pagina")).toBe("1"));
   });
 
   it("distingue un listado sin temas y permite volver a cargarlo", async () => {
@@ -607,8 +607,69 @@ it("la ayuda de Papelera explica consulta, restauración y eliminación en lugar
   expect(ayuda).toHaveTextContent("Restaurar");
   expect(ayuda).toHaveTextContent("Eliminar definitivamente");
   expect(ayuda).toHaveTextContent("cinco borradores activos");
-  expect(ayuda).toHaveTextContent("nunca enviados a revisión");
+  expect(ayuda).toHaveTextContent(
+    "no esté publicada, programada ni pendiente de revisión",
+  );
   expect(
     within(ayuda).queryByText("Pendiente de aprobación"),
   ).not.toBeInTheDocument();
+});
+
+it.each([false, true])(
+  "conserva los resultados al actualizar, papelera=%s",
+  async (papelera) => {
+    fetchPrueba.mockResolvedValue(respuesta(200, pagina()));
+    render(
+      <MisTemas
+        actividad={actividad}
+        accesoRechazado={accesoRechazado}
+        papelera={papelera}
+      />,
+    );
+    await screen.findByText("Feria de café");
+    let completar!: (r: Response) => void;
+    fetchPrueba.mockImplementation(
+      () =>
+        new Promise<Response>((resolver) => {
+          completar = resolver;
+        }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+    expect(screen.getByText("Feria de café")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Actualizando tus temas…"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    await act(async () => completar(respuesta(200, pagina(temas.slice(1)))));
+    await waitFor(() =>
+      expect(screen.queryByText("Feria de café")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Cultura local")).toBeInTheDocument();
+  },
+);
+
+it("el administrador lista publicaciones globales sin acciones de edición", async () => {
+  fetchPrueba.mockResolvedValue(respuesta(200, pagina()));
+  render(
+    <MisTemas
+      administracion
+      actividad={actividad}
+      accesoRechazado={accesoRechazado}
+    />,
+  );
+  await screen.findByText("Feria de café");
+  expect(
+    screen.getByRole("heading", { name: "Publicaciones de todos los equipos" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Nueva noticia" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Editar" }),
+  ).not.toBeInTheDocument();
+  expect(
+    fetchPrueba.mock.calls.some(([url]) =>
+      String(url).includes("/api/administracion/noticias?"),
+    ),
+  ).toBe(true);
 });

@@ -37,17 +37,24 @@ export class SupervisionController {
   }
 
   @Get()
-  listar(@Query() consulta: BandejaRevisionDto) {
-    return this.supervision.listar(consulta);
+  listar(
+    @Req() req: SolicitudConCuenta,
+    @Query() consulta: BandejaRevisionDto,
+  ) {
+    return this.supervision.listar(consulta, req.cuentaPortal.id_usuario);
   }
 
   @Get(':id')
-  consultar(@Param('id', ParseUUIDPipe) id: string) {
-    return this.supervision.consultar(id);
+  consultar(
+    @Req() req: SolicitudConCuenta,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.supervision.consultar(id, req.cuentaPortal.id_usuario);
   }
 
   @Get(':id/historial')
   historial(
+    @Req() req: SolicitudConCuenta,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() consulta: ConsultarHistorialDto,
   ) {
@@ -55,6 +62,7 @@ export class SupervisionController {
       id,
       Number(consulta.pagina ?? 1),
       Number(consulta.limite ?? 20),
+      req.cuentaPortal.id_usuario,
     );
   }
 

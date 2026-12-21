@@ -114,11 +114,11 @@ export function ConfirmarEnvio({
         </dd>
         {v.modalidad_propuesta === "programada" && (
           <>
-            <dt>Publicación · hora de Ecuador</dt>
+            <dt>Publicación · hora de Perú</dt>
             <dd>{mostrarFechaEditorial(v.publicacion_propuesta_en)}</dd>
           </>
         )}
-        <dt>Retiro automático · hora de Ecuador</dt>
+        <dt>Retiro automático · hora de Perú</dt>
         <dd>
           {v.retiro_propuesto_en
             ? mostrarFechaEditorial(v.retiro_propuesto_en)

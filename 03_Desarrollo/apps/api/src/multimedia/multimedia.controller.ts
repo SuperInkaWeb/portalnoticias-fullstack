@@ -1,9 +1,10 @@
+import { EliminarImagenDto } from './dto/almacenamiento.dto';
 import {
   Body,
   Controller,
   Get,
+  Delete,
   HttpCode,
-  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -20,29 +21,29 @@ import { SubirImagenDto } from './dto/subir-imagen.dto';
 import { MultimediaService } from './multimedia.service';
 import { MAXIMO_IMAGEN_BYTES } from './limites-multimedia';
 import { validarImagen } from './validar-imagen';
-import {
-  MAXIMO_ORIGINAL_BYTES,
-  PrepararImagenService,
-} from './preparar-imagen.service';
-
 @Controller('api/multimedia')
 export class MultimediaController {
-  constructor(
-    private readonly multimedia: MultimediaService,
-    private readonly preparacion: PrepararImagenService,
-  ) {}
+  constructor(private readonly multimedia: MultimediaService) {}
 
-  @Post('imagenes/preparar')
-  @HttpCode(200)
-  @Header('Cache-Control', 'no-store')
+  @Get('almacenamiento')
   @RequierePermiso('editar_noticias_propias')
-  @UseInterceptors(
-    FileInterceptor('archivo', {
-      limits: { fileSize: MAXIMO_ORIGINAL_BYTES, files: 1, fields: 0 },
-    }),
-  )
-  preparar(@UploadedFile() archivo: Express.Multer.File | undefined) {
-    return this.preparacion.preparar(archivo);
+  async almacenamiento(@Req() req: SolicitudConCuenta) {
+    await this.multimedia.reconciliar(req.cuentaPortal.id_usuario);
+    return this.multimedia.almacenamiento(req.cuentaPortal.id_usuario);
+  }
+
+  @Delete('imagenes/:id')
+  @RequierePermiso('editar_noticias_propias')
+  eliminar(
+    @Req() req: SolicitudConCuenta,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() datos: EliminarImagenDto,
+  ) {
+    return this.multimedia.eliminar(
+      req.cuentaPortal.id_usuario,
+      id,
+      datos.confirmacion,
+    );
   }
 
   @Post('imagenes')
@@ -52,7 +53,7 @@ export class MultimediaController {
       limits: {
         fileSize: MAXIMO_IMAGEN_BYTES,
         files: 1,
-        fields: 1,
+        fields: 2,
         fieldSize: 4096,
       },
     }),
@@ -66,6 +67,7 @@ export class MultimediaController {
       req.cuentaPortal.id_usuario,
       archivo,
       datos.credito_origen,
+      datos.id_operacion,
     );
   }
 

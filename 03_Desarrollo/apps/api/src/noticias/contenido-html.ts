@@ -3,6 +3,13 @@ import { Parser } from 'htmlparser2';
 import { normalizarYoutube } from './youtube';
 
 function urlImagenSegura(valor: string | undefined) {
+  if (
+    valor &&
+    /^\/api\/(?:multimedia\/imagenes\/[0-9a-f-]{36}\/contenido|publico\/imagenes\/[0-9a-f-]{36})$/i.test(
+      valor,
+    )
+  )
+    return true;
   if (!valor || !URL.canParse(valor)) return false;
   const url = new URL(valor);
   return (

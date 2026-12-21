@@ -181,8 +181,8 @@ conPostgres('Día 13 - cuatro formatos persistidos y validados', () => {
           '.png',
         formato: 'png',
         tamano_bytes: 20000,
-        ancho_px: 1200,
-        alto_px: 675,
+        ancho_px: 1280,
+        alto_px: 720,
       })),
     });
     app = modulo.createNestApplication();

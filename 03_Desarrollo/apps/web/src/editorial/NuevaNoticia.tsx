@@ -60,7 +60,7 @@ export function NuevaNoticia({
       <form className="bloque-editorial" onSubmit={(e) => void crear(e)}>
         <header className="cabecera-bloque">
           <h2>Datos iniciales</h2>
-          <Ayuda>
+          <Ayuda nombre="Cómo crear un borrador">
             <p>
               El título identifica tu tema y admite hasta 140 caracteres. El
               formato determina su presentación: nota, vídeo, galería o columna.

@@ -1,3 +1,7 @@
+import { IconoAccion } from "../temas/IconoAccion";
+import { ModificarUsuario } from "./ModificarUsuario";
+import { SolicitudesDatosAdmin } from "./SolicitudesDatos";
+import { Ayuda } from "../editorial/Ayuda";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   apiEditorial,
@@ -10,9 +14,11 @@ type Usuario = {
   id_usuario: string;
   nombre_usuario: string;
   correo: string | null;
+  id_supervisor?: string | null;
+  supervisor_asignado?: { nombre_usuario: string } | null;
   activo: boolean;
   rol: { codigo: string };
-  invitacion: null | { estado: string; vence_en: string | null };
+  invitacion: null | { estado: string; vence_en: string | null; cancelacion_pendiente?: boolean; recuperacion_previa?: boolean };
 };
 type Listado = {
   pagina: number;
@@ -54,6 +60,11 @@ export function Usuarios({
   cambios?: (v: boolean) => void;
 }) {
   const [datos, setDatos] = useState<Listado>();
+  const [edicion, setEdicion] = useState<Usuario | null>(null);
+  const [asignacionPendiente, setAsignacionPendiente] = useState(false);
+  const [supervisores, setSupervisores] = useState<
+    { id_usuario: string; nombre_usuario: string }[]
+  >([]);
   const [config, setConfig] = useState<{
     disponible: boolean;
     pendientes: string[];
@@ -64,6 +75,9 @@ export function Usuarios({
   const [buscar, setBuscar] = useState(""),
     [consulta, setConsulta] = useState(""),
     [pagina, setPagina] = useState(1);
+  const [perfilFiltro, setPerfilFiltro] = useState("");
+  const [accesoFiltro, setAccesoFiltro] = useState("");
+  const [filtros, setFiltros] = useState({ perfil: "", acceso: "" });
   const [error, setError] = useState(""),
     [mensaje, setMensaje] = useState(""),
     [ocupado, setOcupado] = useState(false),
@@ -71,9 +85,9 @@ export function Usuarios({
   const operacion = useRef<AbortController | null>(null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    cambios?.(!!nombre || !!correo);
+    cambios?.(!!nombre || !!correo || asignacionPendiente);
     return () => cambios?.(false);
-  }, [nombre, correo, cambios]);
+  }, [nombre, correo, asignacionPendiente, cambios]);
   useEffect(() => () => operacion.current?.abort(), []);
   const fallo = useCallback(
     (e: unknown) => {
@@ -92,7 +106,13 @@ export function Usuarios({
             pagina: String(pagina),
             limite: "10",
             buscar: consulta,
+            ...(filtros.perfil ? { perfil: filtros.perfil } : {}),
+            ...(filtros.acceso ? { acceso: filtros.acceso } : {}),
           }),
+        c.signal,
+      ),
+      apiEditorial<{ id_usuario: string; nombre_usuario: string }[]>(
+        "usuarios/supervisores",
         c.signal,
       ),
       apiEditorial<{ disponible: boolean; pendientes: string[] }>(
@@ -100,9 +120,10 @@ export function Usuarios({
         c.signal,
       ),
     ])
-      .then(([d, cfg]) => {
+      .then(([d, responsables, cfg]) => {
         if (c.signal.aborted) return;
         setDatos(d);
+        setSupervisores(responsables);
         setConfig(cfg);
         actividad();
       })
@@ -113,7 +134,7 @@ export function Usuarios({
         if (!c.signal.aborted) setCargando(false);
       });
     return () => c.abort();
-  }, [pagina, consulta, revision, actividad, fallo]);
+  }, [pagina, consulta, filtros, revision, actividad, fallo]);
   async function enviar(id?: string) {
     if (operacion.current) return;
     const c = new AbortController();
@@ -148,12 +169,82 @@ export function Usuarios({
       operacion.current = null;
     }
   }
+  async function asignar(
+    u: Usuario,
+    rolNuevo: "editor" | "supervisor",
+    id?: string,
+  ) {
+    if ((rolNuevo === "editor" && !id) || ocupado) return;
+    setOcupado(true);
+    setError("");
+    const c = new AbortController();
+    operacion.current = c;
+    try {
+      await apiEditorial(
+        "usuarios/" + u.id_usuario + "/perfil",
+        c.signal,
+        "PATCH",
+        {
+          rol: rolNuevo,
+          ...(rolNuevo === "editor" ? { id_supervisor: id } : {}),
+        },
+      );
+      setMensaje(
+        "Perfil y Supervisor actualizados. Si cambió el perfil, la persona debe iniciar sesión nuevamente.",
+      );
+      setRevision((v) => v + 1);
+      setEdicion(null);
+      setAsignacionPendiente(false);
+    } catch (e) {
+      if (!c.signal.aborted) fallo(e);
+    } finally {
+      operacion.current = null;
+      if (!c.signal.aborted) setOcupado(false);
+    }
+  }
+  async function operarCuenta(u: Usuario, ruta: string, metodo: string, datos?: unknown) {
+    if (operacion.current) return;
+    const c = new AbortController(); operacion.current = c; setOcupado(true); setError(''); setMensaje('');
+    try {
+      const r = await apiEditorial<{ mensaje?: string }>('usuarios/' + u.id_usuario + '/' + ruta, c.signal, metodo, datos);
+      if (!c.signal.aborted) { setMensaje(r.mensaje ?? 'Acceso actualizado.'); actividad(); }
+    } catch(e) { if (!c.signal.aborted) fallo(e); }
+    finally { operacion.current = null; if (!c.signal.aborted) { setOcupado(false); setEdicion(null); setAsignacionPendiente(false); setRevision(v => v + 1); } }
+  }
   return (
     <section className="usuarios-panel" aria-labelledby="titulo-usuarios">
       <div className="cabecera-usuarios">
         <div>
           <span className="etiqueta">Administración del personal</span>
-          <h1 id="titulo-usuarios">Usuarios</h1>
+          <div className="titulo-con-ayuda">
+            <h1 id="titulo-usuarios">Usuarios</h1>
+            <Ayuda nombre="Acceso y estados del personal">
+              <p>
+                Como Superadministrador puedes consultar y gestionar las cuentas del personal. El perfil Editor prepara y envía noticias. El Supervisor revisa
+                los envíos y autoriza su publicación. Auth0 comprueba la
+                identidad y el permiso de entrada; el portal aplica el perfil
+                interno.
+              </p>
+              <p>
+                Invitación enviada significa que la persona aún debe establecer
+                su contraseña y completar el acceso dentro de las 24 horas. Si
+                vence o el envío no se completa, utiliza Reintentar envío cuando
+                esté disponible.
+              </p>
+              <p>
+                Activa indica que la cuenta interna está habilitada. También se
+                necesita autorización en Auth0. Desactivada impide utilizar el
+                panel.
+              </p>
+              <p>
+                En Modificar puedes consultar los datos y asignar el Supervisor cuando corresponda. Cada Editor tiene un solo Supervisor. Cambiarlo traslada el
+                acceso a sus noticias al nuevo responsable, sin cambiar las
+                decisiones ya registradas. La búsqueda consulta nombres y
+                correos. Las cuentas de Google ya vinculadas conservan su
+                acceso.
+              </p>
+            </Ayuda>
+          </div>
           <p>Invita al equipo y consulta el estado de su acceso.</p>
         </div>
         <button
@@ -187,6 +278,7 @@ export function Usuarios({
           </p>
         </div>
       )}
+      <SolicitudesDatosAdmin actividad={actividad} accesoRechazado={accesoRechazado} completar={() => setRevision(v => v + 1)} />
       <form
         className="tarjeta-alta"
         onSubmit={(e) => {
@@ -194,12 +286,21 @@ export function Usuarios({
           void enviar();
         }}
       >
-        <h2>Invitar persona</h2>
-        <p>
-          Recibirá un correo de Auth0 para establecer su contraseña. Tendrá 24
-          horas para completar la invitación y entrar al portal. Las cuentas de
-          Google existentes conservan su acceso.
-        </p>
+        <div className="titulo-con-ayuda">
+          <h2>Invitar persona</h2>
+          <Ayuda nombre="Cómo funciona la invitación">
+            <p>
+              La persona recibirá un correo de Auth0 para establecer su
+              contraseña. Tendrá 24 horas para completar la invitación y entrar
+              al portal.
+            </p>
+            <p>
+              Selecciona Editor para preparar noticias o Supervisor para
+              revisarlas. No se solicitan ni se muestran contraseñas en este
+              formulario. Las cuentas de Google existentes conservan su acceso.
+            </p>
+          </Ayuda>
+        </div>
         <fieldset disabled={ocupado}>
           <div className="campos-alta">
             <label>
@@ -235,7 +336,11 @@ export function Usuarios({
             Editor: prepara noticias. Supervisor: revisa y autoriza su
             publicación. No se solicitan ni se muestran contraseñas aquí.
           </p>
-          <button type="submit" disabled={!config?.disponible}>
+          <button
+            type="submit"
+            className="boton-principal"
+            disabled={!config?.disponible}
+          >
             {ocupado ? "Procesando…" : "Enviar invitación"}
           </button>
         </fieldset>
@@ -245,6 +350,7 @@ export function Usuarios({
         onSubmit={(e) => {
           e.preventDefault();
           setConsulta(buscar.trim());
+          setFiltros({ perfil: perfilFiltro, acceso: accesoFiltro });
           setPagina(1);
         }}
       >
@@ -257,9 +363,27 @@ export function Usuarios({
             placeholder="Nombre o correo"
           />
         </label>
+        <label>Filtrar por perfil
+          <select value={perfilFiltro} onChange={e => setPerfilFiltro(e.target.value)}>
+            <option value="">Todos los perfiles</option>
+            {Object.entries(perfiles).map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}
+          </select>
+        </label>
+        <label>Estado de acceso
+          <select value={accesoFiltro} onChange={e => setAccesoFiltro(e.target.value)}>
+            <option value="">Todos los estados</option>
+            <option value="activos">Activas</option><option value="desactivados">Desactivadas</option>
+            <option value="pendientes">Invitaciones pendientes</option><option value="vencidas">Invitaciones vencidas</option>
+            <option value="fallidas">Envíos fallidos</option><option value="canceladas">Invitaciones canceladas</option>
+          </select>
+        </label>
         <button type="submit" className="boton-secundario" disabled={ocupado}>
           Buscar
         </button>
+        <button type="button" className="boton-secundario" onClick={() => {
+          setBuscar(""); setConsulta(""); setPerfilFiltro(""); setAccesoFiltro("");
+          setFiltros({ perfil: "", acceso: "" }); setPagina(1);
+        }}>Limpiar filtros</button>
       </form>
       {cargando ? (
         <p role="status">Cargando personal…</p>
@@ -271,10 +395,11 @@ export function Usuarios({
               <table>
                 <thead>
                   <tr>
-                    <th>Persona</th>
-                    <th>Perfil</th>
-                    <th>Acceso</th>
-                    <th>Acción</th>
+                    <th scope="col">Persona</th>
+                    <th scope="col">Perfil</th>
+                    <th scope="col">Acceso</th>
+                    <th scope="col">Supervisor asignado</th>
+                    <th scope="col">Acción</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -285,24 +410,43 @@ export function Usuarios({
                         <br />
                         {u.correo ?? "Sin correo registrado"}
                       </td>
-                      <td>{perfiles[u.rol.codigo] ?? u.rol.codigo}</td>
-                      <td>{estado(u)}</td>
-                      <td>
-                        {u.invitacion &&
-                          !["activada", "cancelada"].includes(
-                            u.invitacion.estado,
-                          ) && (
-                            <button
-                              className="boton-secundario"
-                              type="button"
-                              disabled={ocupado || !config?.disponible}
-                              onClick={() => void enviar(u.id_usuario)}
-                            >
-                              {u.invitacion.estado === "error"
-                                ? "Reintentar envío"
-                                : "Reenviar invitación"}
-                            </button>
-                          )}
+                      <td data-label="Perfil">{perfiles[u.rol.codigo] ?? u.rol.codigo}</td>
+                      <td data-label="Acceso"><span className="estado-usuario">{estado(u)}</span></td>
+                      <td data-label="Supervisor asignado">
+                        {u.rol.codigo === "editor"
+                          ? (u.supervisor_asignado?.nombre_usuario ??
+                            "Sin asignar")
+                          : "—"}
+                      </td>
+                      <td data-label="Acción">
+                        <div className="acciones-usuario acciones-registro-tema">
+                          <button
+                            type="button"
+                            className="accion-tabla"
+                            disabled={ocupado}
+                            onClick={() => {
+                              setError("");
+                              setEdicion(u);
+                            }}
+                          >
+                            <IconoAccion tipo="editar" /> Modificar
+                          </button>
+                          {u.invitacion &&
+                            !["activada", "cancelada"].includes(
+                              u.invitacion.estado,
+                            ) && (
+                              <button
+                                className="boton-secundario"
+                                type="button"
+                                disabled={ocupado || !config?.disponible}
+                                onClick={() => void enviar(u.id_usuario)}
+                              >
+                                {u.invitacion.estado === "error"
+                                  ? "Reintentar envío"
+                                  : "Reenviar invitación"}
+                              </button>
+                            )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -335,6 +479,25 @@ export function Usuarios({
             </nav>
           </>
         )
+      )}
+      {edicion && (
+        <ModificarUsuario
+          key={edicion.id_usuario}
+          usuario={edicion}
+          supervisores={supervisores}
+          ocupado={ocupado}
+          error={error}
+          estado={estado(edicion)}
+          perfil={perfiles[edicion.rol.codigo] ?? edicion.rol.codigo}
+          pendiente={setAsignacionPendiente}
+          cerrar={() => {
+            setEdicion(null);
+            setAsignacionPendiente(false);
+            setError("");
+          }}
+          guardar={(rol, id) => void asignar(edicion, rol, id)}
+          operar={(ruta, metodo, datos) => void operarCuenta(edicion, ruta, metodo, datos)}
+        />
       )}
     </section>
   );

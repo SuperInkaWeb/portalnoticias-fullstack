@@ -1,3 +1,4 @@
+import { PrismaService } from '../src/base-datos/prisma.service';
 import {
   Body,
   Controller,
@@ -29,6 +30,14 @@ describe('Tamaño del cuerpo editorial', () => {
   let app: INestApplication<App>;
   beforeAll(async () => {
     const modulo = await Test.createTestingModule({
+      providers: [
+        {
+          provide: PrismaService,
+          useValue: {
+            recursoMultimedia: { findMany: jest.fn().mockResolvedValue([]) },
+          },
+        },
+      ],
       controllers: [CuerpoEditorialController],
     }).compile();
     app = modulo.createNestApplication();

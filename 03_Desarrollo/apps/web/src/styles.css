@@ -8,6 +8,25 @@
   --verde: #086e68;
   --borde: #dbe4ec;
   --muted: #526373;
+  --superficie: #fff;
+  --fondo: #f6f8fa;
+  --borde-control: #75889a;
+  --foco: #0b67a3;
+  --verde-profundo: #075b56;
+  --seleccion: #e9f0ee;
+  --exito-fondo: #e4f3ef;
+  --peligro: #a2373f;
+  --peligro-activo: #842a32;
+  --peligro-fondo: #fcf0ef;
+  --advertencia: #6b522c;
+  --advertencia-fondo: #fff7e8;
+  --informacion: #29425c;
+  --informacion-fondo: #edf2f5;
+  --radio-control: 6px;
+  --radio-tarjeta: 8px;
+  --radio-panel: 10px;
+  --altura-control: 44px;
+  --tipografia-titular: "Baskervville", Georgia, serif;
 }
 * {
   box-sizing: border-box;
@@ -32,9 +51,12 @@ a {
 }
 a:focus-visible,
 button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #e5a136;
-  outline-offset: 5px;
+  outline: 2px solid var(--foco);
+  outline-offset: 3px;
 }
 button:disabled {
   cursor: wait;
@@ -203,14 +225,31 @@ button:disabled {
   min-height: 54px;
   text-decoration: none;
   border: 1px solid var(--verde);
-  border-radius: 7px;
+  border-radius: var(--radio-control);
   padding: 13px 19px;
   font-size: 17px;
   font-weight: 600;
   transition: background 0.15s;
 }
-.boton-principal:hover {
-  background: #075b56;
+.boton-principal:hover:not(:disabled),
+.boton-principal:active:not(:disabled) {
+  background: var(--verde-profundo);
+}
+.boton-peligro {
+  border-color: var(--peligro);
+  background: var(--peligro);
+  color: white;
+}
+.boton-peligro:hover:not(:disabled),
+.boton-peligro:active:not(:disabled) {
+  border-color: var(--peligro-activo);
+  background: var(--peligro-activo);
+}
+:is(.boton-principal, .boton-secundario, .boton-peligro):disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--informacion-fondo);
+  border-color: var(--borde);
 }
 .boton-principal span {
   font-size: 23px;
@@ -254,7 +293,7 @@ button:disabled {
 }
 .mensaje {
   border-left: 3px solid var(--verde);
-  background: #eef6f3;
+  background: var(--exito-fondo);
   padding: 14px 15px;
   margin-bottom: 23px;
   font-size: 15px;
@@ -265,12 +304,12 @@ button:disabled {
   color: var(--muted);
 }
 .mensaje-error {
-  background: #fff7e8;
-  border-color: #b17e26;
+  background: var(--advertencia-fondo);
+  border-color: var(--advertencia);
 }
 .mensaje-denegada {
-  background: #fcf0ef;
-  border-color: #a2373f;
+  background: var(--peligro-fondo);
+  border-color: var(--peligro);
 }
 .pie-acceso,
 .pie-panel {
@@ -430,17 +469,21 @@ button:disabled {
 }
 .boton-secundario,
 .aviso button {
-  border: 1px solid var(--borde);
-  border-radius: 6px;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-control);
   background: white;
   color: var(--azul);
-  min-height: 44px;
+  min-height: var(--altura-control);
   padding: 9px 16px;
-  white-space: nowrap;
+  white-space: normal;
 }
-.boton-secundario:hover {
+.boton-secundario:hover:not(:disabled),
+.boton-secundario:active:not(:disabled) {
   border-color: var(--verde);
   color: var(--verde);
+}
+@media (prefers-reduced-motion: reduce) {
+  .boton-principal { transition: none; }
 }
 .ayuda-perfil {
   color: var(--muted);

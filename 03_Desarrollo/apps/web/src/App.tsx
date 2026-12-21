@@ -1,3 +1,10 @@
+import { PublicidadAdmin } from "./publicidad/PublicidadAdmin";
+import { ConfiguracionAdmin } from "./configuracion/ConfiguracionAdmin";
+import { MiPerfil } from "./usuarios/MiPerfil";
+import { AlmacenamientoAdmin } from "./editorial/Almacenamiento";
+import { CentroNotificaciones } from "./editorial/CentroNotificaciones";
+import { apiEditorial } from "./editorial/api-editorial";
+import { Ayuda } from "./editorial/Ayuda";
 import {
   useCallback,
   useEffect,
@@ -82,6 +89,33 @@ function Bienvenida({
 }) {
   const perfil = perfiles[cuenta.rol];
   const [vista, setVista] = useState(window.location.hash);
+  const [noLeidas, setNoLeidas] = useState(0);
+  const notificaciones = vista === "#notificaciones" || vista === "#solicitudes";
+  useEffect(() => {
+    if (["denegada", "inexistente"].includes(comprobarRutaPanel(vista, cuenta.rol))) return;
+    const c = new AbortController();
+    let consultando = false;
+    const consultar = async () => {
+      if (document.visibilityState === "hidden" || consultando) return;
+      consultando = true;
+      try {
+        const r = await apiEditorial<{ no_leidas: number }>("notificaciones/contador", c.signal);
+        if (!c.signal.aborted && Number.isInteger(r?.no_leidas)) setNoLeidas(r.no_leidas);
+      } catch {
+        // El sondeo no altera el estado de autenticación ni la inactividad.
+      } finally {
+        consultando = false;
+      }
+    };
+    void consultar();
+    const intervalo = window.setInterval(consultar, 60000);
+    document.addEventListener("visibilitychange", consultar);
+    return () => {
+      c.abort();
+      window.clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", consultar);
+    };
+  }, [vista, cuenta.rol]);
   const [menuAbierto, setMenuAbierto] = useState(() => window.innerWidth > 800);
   const botonMenu = useRef<HTMLButtonElement>(null);
   const botonLateral = useRef<HTMLButtonElement>(null);
@@ -177,13 +211,20 @@ function Bienvenida({
       window.removeEventListener("beforeunload", antesDeSalir);
     };
   }, []);
+  const almacenamiento =
+    cuenta.rol === "superadmin" && vista === "#almacenamiento";
   const usuarios = cuenta.rol === "superadmin" && vista === "#usuarios";
+  const publicidad = cuenta.rol === "superadmin" && vista === "#publicidad";
+  const configuracion = cuenta.rol === "superadmin" && vista === "#configuracion";
   const catalogos = cuenta.rol === "superadmin" && vista === "#catalogos";
-  const revision = cuenta.rol === "supervisor" && vista === "#revision";
-  const idRevision =
-    cuenta.rol === "supervisor"
-      ? vista.match(/^#revision\/([a-f0-9-]{36})$/i)?.[1]
-      : undefined;
+  const revision =
+    ["supervisor", "superadmin"].includes(cuenta.rol) && vista === "#revision";
+  const idRevision = ["supervisor", "superadmin"].includes(cuenta.rol)
+    ? vista.match(/^#revision\/([a-f0-9-]{36})$/i)?.[1]
+    : undefined;
+  const adminPublicaciones =
+    cuenta.rol === "superadmin" &&
+    ["#publicaciones", "#papelera-publicaciones"].includes(vista);
   const papelera = cuenta.rol === "editor" && vista === "#papelera";
   const idPapelera =
     cuenta.rol === "editor"
@@ -207,29 +248,38 @@ function Bienvenida({
       ? "Acceso restringido"
       : rutaPanel === "inexistente"
         ? "Página no disponible"
-        : papelera
-          ? "Papelera"
-          : idPapelera
-            ? "Consultar tema en Papelera"
-            : usuarios
-              ? "Usuarios"
-              : catalogos
-                ? "Catálogos"
-                : revision
-                  ? "Bandeja de revisión"
-                  : idRevision
-                    ? "Revisar noticia"
-                    : temas
-                      ? "Mis temas"
-                      : nueva
-                        ? "Nueva noticia"
-                        : biblioteca
-                          ? "Biblioteca de imágenes"
-                          : idNoticia
-                            ? "Noticia"
-                            : idPrevia
-                              ? "Vista previa privada"
-                              : "Inicio del personal";
+        : notificaciones ? "Notificaciones" : vista === "#mi-perfil" ? "Mi perfil"
+        : adminPublicaciones
+          ? vista === "#papelera-publicaciones"
+            ? "Papelera de publicaciones"
+            : "Publicaciones"
+          : papelera
+            ? "Papelera"
+            : idPapelera
+              ? "Consultar tema en Papelera"
+              : almacenamiento
+                ? "Almacenamiento"
+                : usuarios
+                  ? "Usuarios"
+                  : configuracion ? "Configuración general" : publicidad
+                    ? "Publicidad"
+                    : catalogos
+                      ? "Catálogos"
+                      : revision
+                        ? "Bandeja de revisión"
+                        : idRevision
+                          ? "Revisar noticia"
+                          : temas
+                            ? "Mis temas"
+                            : nueva
+                              ? "Nueva noticia"
+                              : biblioteca
+                                ? "Biblioteca de imágenes"
+                                : idNoticia
+                                  ? "Noticia"
+                                  : idPrevia
+                                    ? "Vista previa privada"
+                                    : "Inicio del personal";
   useEffect(() => {
     document.title = tituloVista + " · Portal de Noticias";
   }, [tituloVista]);
@@ -320,19 +370,7 @@ function Bienvenida({
             href: "#inicio",
             nombre: "Inicio",
             icono: "inicio",
-            activo:
-              !rutaRechazada &&
-              !papelera &&
-              !idPapelera &&
-              !usuarios &&
-              !catalogos &&
-              !revision &&
-              !idRevision &&
-              !temas &&
-              !nueva &&
-              !idNoticia &&
-              !biblioteca &&
-              !idPrevia,
+            activo: rutaPanel === "inicio",
           },
           ...(cuenta.rol === "editor"
             ? [
@@ -372,10 +410,40 @@ function Bienvenida({
                 ]
               : [
                   {
+                    href: "#publicaciones",
+                    nombre: "Publicaciones",
+                    icono: "revision",
+                    activo: adminPublicaciones || !!idRevision,
+                  },
+                  {
+                    href: "#papelera-publicaciones",
+                    nombre: "Papelera de publicaciones",
+                    icono: "papelera",
+                    activo: vista === "#papelera-publicaciones",
+                  },
+                  {
+                    href: "#almacenamiento",
+                    nombre: "Almacenamiento",
+                    icono: "almacenamiento",
+                    activo: almacenamiento,
+                  },
+                  {
                     href: "#usuarios",
                     nombre: "Usuarios",
                     icono: "usuarios",
                     activo: usuarios,
+                  },
+                  {
+                    href: "#configuracion",
+                    nombre: "Configuración general",
+                    icono: "catalogos",
+                    activo: configuracion,
+                  },
+                  {
+                    href: "#publicidad",
+                    nombre: "Publicidad",
+                    icono: "publicidad",
+                    activo: publicidad,
                   },
                   {
                     href: "#catalogos",
@@ -384,6 +452,7 @@ function Bienvenida({
                     activo: catalogos,
                   },
                 ]),
+          { href: "#notificaciones", nombre: "Notificaciones", icono: "avisos", activo: notificaciones },
         ].map((item) => (
           <a
             key={item.href}
@@ -391,15 +460,16 @@ function Bienvenida({
             onClick={() => {
               if (movil && item.href === vista) setMenuAbierto(false);
             }}
-            aria-label={item.nombre}
+            aria-label={item.href === "#notificaciones" ? `Notificaciones, ${noLeidas} ${noLeidas === 1 ? "aviso sin leer" : "avisos sin leer"}` : item.nombre}
             title={item.nombre}
             aria-current={item.activo ? "page" : undefined}
           >
             <IconoPanel tipo={item.icono} />
-            <span className="nombre-menu">{item.nombre}</span>
+            <span className="nombre-menu">{item.nombre}</span>{item.href === "#notificaciones" && noLeidas > 0 && <span className="contador-notificaciones" aria-hidden="true">{noLeidas > 99 ? "99+" : noLeidas}</span>}
           </a>
         ))}
         <div className="acciones-cuenta">
+          <a href="#mi-perfil" aria-label="Mi perfil" title="Mi perfil" aria-current={vista === "#mi-perfil" ? "page" : undefined}><IconoPanel tipo="perfil" /><span className="nombre-menu">Mi perfil</span></a>
           <a href="/" aria-label="Portal público" title="Portal público">
             <IconoPanel tipo="publico" />
             <span className="nombre-menu">Portal público ↗</span>
@@ -462,6 +532,10 @@ function Bienvenida({
               Volver al inicio
             </a>
           </section>
+        ) : notificaciones ? (
+          <CentroNotificaciones key={vista} solicitudesIniciales={vista === "#solicitudes"} supervision={cuenta.rol !== "editor"} actividad={actividad} accesoRechazado={comprobar} actualizarContador={setNoLeidas} />
+        ) : vista === "#mi-perfil" ? (
+          <MiPerfil rol={cuenta.rol} actividad={actividad} accesoRechazado={comprobar} />
         ) : papelera ? (
           <MisTemas
             key="papelera"
@@ -496,22 +570,40 @@ function Bienvenida({
               accesoRechazado={comprobar}
             />
           </>
+        ) : almacenamiento ? (
+          <AlmacenamientoAdmin
+            actividad={actividad}
+            accesoRechazado={comprobar}
+          />
         ) : usuarios ? (
           <Usuarios
             accesoRechazado={comprobar}
             actividad={actividad}
             cambios={registrarCambios}
           />
+        ) : configuracion ? (
+          <ConfiguracionAdmin actividad={actividad} accesoRechazado={comprobar} cambios={registrarCambios} />
+        ) : publicidad ? (
+          <PublicidadAdmin actividad={actividad} accesoRechazado={comprobar} />
         ) : catalogos ? (
           <Catalogos
             accesoRechazado={comprobar}
             actividad={actividad}
             cambios={registrarCambios}
           />
+        ) : adminPublicaciones ? (
+          <MisTemas
+            key={vista}
+            administracion
+            papelera={vista === "#papelera-publicaciones"}
+            actividad={actividad}
+            accesoRechazado={comprobar}
+          />
         ) : revision ? (
           <BandejaRevision actividad={actividad} accesoRechazado={comprobar} />
         ) : idRevision ? (
           <RevisionNoticia
+            administracion={cuenta.rol === "superadmin"}
             key={idRevision}
             id={idRevision}
             actividad={actividad}
@@ -557,28 +649,11 @@ function Bienvenida({
           </>
         ) : (
           <>
-            <div className="saludo">
-              <span className="etiqueta">Tu espacio de trabajo</span>
-              <h1>
-                Bienvenido, <br />
-                <span>{cuenta.nombre}.</span>
-              </h1>
-              <p>Has ingresado al Portal de Noticias.</p>
+            <div className="saludo saludo-editorial">
+              <span className="etiqueta">{perfil.nombre}</span>
+              <h1>Bienvenido, <span>{cuenta.nombre}.</span></h1>
+              <p>{perfil.descripcion}</p>
             </div>
-            <section className="tarjeta-perfil" aria-labelledby="titulo-perfil">
-              <div className="avatar" aria-hidden="true">
-                {cuenta.nombre.trim().charAt(0).toUpperCase()}
-              </div>
-              <div className="perfil-datos">
-                <span className="etiqueta">Perfil asignado</span>
-                <h2 id="titulo-perfil">{perfil.nombre}</h2>
-                <p>{perfil.descripcion}</p>
-              </div>
-              <span className="estado-cuenta">
-                <span aria-hidden="true" />
-                Sesión activa
-              </span>
-            </section>
             <Dashboard rol={cuenta.rol} />
             <p className="ayuda-perfil">
               Para solicitar un cambio de perfil o actualizar tu acceso,
@@ -757,14 +832,16 @@ export function App() {
             <span className="punto" aria-hidden="true" />
             Acceso gestionado por Auth0
           </div>
-          <details className="ayuda-ingreso">
-            <summary>¿Necesitas ayuda para ingresar?</summary>
-            <p>
-              Selecciona en la pantalla de acceso el método habilitado para tu
-              cuenta. Si tu cuenta no tiene autorización, solicita la
-              habilitación al Superadministrador.
-            </p>
-          </details>
+          <div className="titulo-con-ayuda">
+            <span>Ayuda para ingresar</span>
+            <Ayuda nombre="¿Necesitas ayuda para ingresar?">
+              <p>
+                Selecciona en la pantalla de acceso el método habilitado para tu
+                cuenta. Si tu cuenta no tiene autorización, solicita la
+                habilitación al Superadministrador.
+              </p>
+            </Ayuda>
+          </div>
         </section>
       </main>
       <footer className="pie-acceso">

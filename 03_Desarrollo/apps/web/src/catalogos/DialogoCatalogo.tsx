@@ -20,12 +20,13 @@ export type EdicionCatalogo = {
 function AyudaFormulario({ tipo }: { tipo: TipoCatalogo }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const titulo = useId();
+  const nombre = `Cómo configurar la ${configuracionCatalogo[tipo].singular}`;
   return (
     <>
       <button
         type="button"
         className="icono-ayuda"
-        aria-label="Ayuda del formulario"
+        aria-label={nombre}
         onClick={() => dialogo.current?.showModal()}
       >
         ?
@@ -37,7 +38,7 @@ function AyudaFormulario({ tipo }: { tipo: TipoCatalogo }) {
         onCancel={(evento) => evento.stopPropagation()}
       >
         <div className="encabezado-dialogo">
-          <h2 id={titulo}>Ayuda del formulario</h2>
+          <h2 id={titulo}>{nombre}</h2>
           <button
             type="button"
             className="cerrar-dialogo"
@@ -137,7 +138,10 @@ export function DialogoCatalogo({
   }, [modificado, guardando, cambios]);
   function solicitarCierre() {
     if (guardando) return;
-    if (edicion.modo === "eliminar" && confirmacion !== edicion.nombre) return;
+    if (edicion.modo === "eliminar") {
+      cerrar();
+      return;
+    }
     if (
       modificado &&
       !window.confirm(

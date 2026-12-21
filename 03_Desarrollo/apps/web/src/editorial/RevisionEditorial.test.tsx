@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FormularioNoticia } from "./FormularioNoticia";
 import { HistorialNoticia } from "./HistorialNoticia";
 import { MisTemas } from "../temas/MisTemas";
-import { fechaEcuador, fechaUTC } from "./propuesta";
+import { fechaLima, fechaUTC } from "./propuesta";
 import {
   catalogoPrueba,
   idNoticiaPrueba,
@@ -102,7 +102,7 @@ function confirmacion() {
   return screen.getByRole("dialog", { name: "Enviar a revisión" });
 }
 describe("Propuesta y envío desde el frontend", () => {
-  it("guarda fecha de Ecuador como UTC, retiro y preferencias de portada", async () => {
+  it("guarda fecha de Perú como UTC, retiro y preferencias de portada", async () => {
     await abrir();
     fireEvent.click(
       screen.getByRole("radio", { name: "Programar publicación" }),
@@ -430,9 +430,9 @@ describe("Pendientes e historial", () => {
   });
 });
 describe("Fechas de la propuesta", () => {
-  it("convierte hora editorial a UTC y presenta UTC en hora de Ecuador", () => {
+  it("convierte hora editorial a UTC y presenta UTC en hora de Perú", () => {
     expect(fechaUTC("2030-01-01T10:30")).toBe("2030-01-01T15:30:00.000Z");
-    expect(fechaEcuador("2030-01-01T15:30:12.123Z")).toBe("2030-01-01T10:30");
+    expect(fechaLima("2030-01-01T15:30:12.123Z")).toBe("2030-01-01T10:30");
     expect(fechaUTC("")).toBeNull();
   });
 });

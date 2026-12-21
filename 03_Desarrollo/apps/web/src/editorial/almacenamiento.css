@@ -1,0 +1,85 @@
+.almacenamiento-admin .bloque-editorial {
+  padding: clamp(14px, 2vw, 24px);
+}
+.cabecera-almacenamiento {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.cabecera-almacenamiento h2,
+.cabecera-almacenamiento h3 { margin: 0; }
+.cabecera-almacenamiento > span,
+.fecha-metricas { color: var(--muted); font-size: .9rem; }
+.tarjeta-creditos {
+  padding: 16px;
+  margin-block: 16px 12px;
+  background: var(--fondo);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-control);
+}
+.tarjeta-creditos h3, .proveedor-metricas dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tarjeta-creditos svg, .proveedor-metricas svg {
+  flex: none;
+  color: var(--verde);
+}
+.resumen-creditos, .tarjetas-almacenamiento {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.tarjetas-almacenamiento > div {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-control);
+}
+.resumen-creditos dt, .tarjetas-almacenamiento dt {
+  color: var(--muted);
+  font-size: .9rem;
+}
+.resumen-creditos dd, .tarjetas-almacenamiento dd {
+  margin: 6px 0 0;
+  font-size: 1.35rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.tarjetas-almacenamiento dd.detalle-metrica {
+  font-size: .85rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.tarjeta-creditos progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--verde);
+}
+.cuotas-individuales .tabla-cuotas td,
+.cuotas-individuales .tabla-cuotas th { padding: 10px 12px; }
+.cuotas-individuales .tabla-cuotas td { vertical-align: middle; }
+.par-cuota {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.par-cuota strong {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cuotas-individuales .tabla-cuotas th:first-child { width: 24%; }
+.cuotas-individuales .tabla-cuotas th:nth-child(2),
+.cuotas-individuales .tabla-cuotas th:nth-child(3) { width: 24%; }
+.cuotas-individuales .tabla-cuotas th:nth-child(4) { width: 16%; }
+.cuotas-individuales .tabla-cuotas th:nth-child(5) { width: 12%; }
+@media (max-width: 600px) {
+  .resumen-creditos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cuotas-individuales .tabla-cuotas td { padding: 8px 10px; }
+}

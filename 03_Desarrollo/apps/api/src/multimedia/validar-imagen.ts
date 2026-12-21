@@ -35,6 +35,14 @@ export async function validarImagen(archivo: Express.Multer.File | undefined) {
       );
     }
 
+    const extension = archivo.originalname
+      ?.match(/\.([a-z0-9]+)$/i)?.[1]
+      ?.toLowerCase();
+    if (extension !== formato && !(formato === 'jpeg' && extension === 'jpg'))
+      throw new BadRequestException(
+        'La extensión no coincide con el formato de la imagen.',
+      );
+
     if (archivo.mimetype !== MIME_POR_FORMATO[formato]) {
       throw new BadRequestException(
         'El tipo declarado no coincide con el formato de la imagen.',

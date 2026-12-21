@@ -24,8 +24,9 @@ export class AccesoService {
         activa: true,
         usuario: {
           select: {
-            invitacion: { select: { estado: true, vence_en: true } },
+            invitacion: { select: { estado: true, vence_en: true, requiere_correo_exacto: true } },
             activo: true,
+            correo: true,
             actualizado_en: true,
             nombre_usuario: true,
             rol: { select: { codigo: true } },
@@ -40,6 +41,7 @@ export class AccesoService {
     sujeto: string,
     idToken: string,
     correoVerificado = false,
+    correoIdentidad?: string,
   ) {
     await this.prisma.$transaction(async (tx) => {
       const previa = await this.buscarIdentidad(emisor, sujeto, tx);
@@ -55,7 +57,8 @@ export class AccesoService {
           invitacion.estado !== 'enviada' ||
           !invitacion.vence_en ||
           invitacion.vence_en <= ahora ||
-          !correoVerificado
+          !correoVerificado ||
+          (invitacion.requiere_correo_exacto && (!correoIdentidad || correoIdentidad.toLowerCase() !== identidad.usuario.correo?.toLowerCase()))
         )
           throw new ForbiddenException(
             'Completa la invitación vigente y verifica tu correo antes de entrar.',
@@ -87,15 +90,14 @@ export class AccesoService {
     });
   }
 
-  async consultarCuenta(emisor: string, sujeto: string, idToken: string) {
+  async consultarCuenta(emisor: string, sujeto: string, idToken: string, renovarActividad = true) {
     const identidad = await this.buscarIdentidad(emisor, sujeto);
     if (!identidad?.activa || !identidad.usuario.activo) {
       throw new ForbiddenException('Tu cuenta no esta habilitada en el portal');
     }
 
     const ahora = new Date();
-    const sesion = await this.prisma.sesionUsuario.updateMany({
-      where: {
+    const where: Prisma.SesionUsuarioWhereInput = {
         token_hash: this.hash(idToken),
         id_identidad_acceso: identidad.id_identidad_acceso,
         revocada_en: null,
@@ -110,10 +112,11 @@ export class AccesoService {
           activo: true,
           actualizado_en: identidad.usuario.actualizado_en,
         },
-      },
-      data: { ultima_actividad_en: ahora },
-    });
-    if (sesion.count !== 1) {
+    };
+    const vigentes = renovarActividad
+      ? (await this.prisma.sesionUsuario.updateMany({ where, data: { ultima_actividad_en: ahora } })).count
+      : await this.prisma.sesionUsuario.count({ where });
+    if (vigentes !== 1) {
       throw new UnauthorizedException('La sesión ya no está vigente.');
     }
 

@@ -5,10 +5,11 @@ import { AccesoModule } from '../acceso/acceso.module';
 import { BaseDatosModule } from '../base-datos/base-datos.module';
 import { UsuariosController } from './usuarios.controller';
 import { UsuariosService } from './usuarios.service';
+import { SolicitudesDatosService } from './solicitudes-datos.service';
 
 @Module({
   imports: [AccesoModule, BaseDatosModule],
   controllers: [UsuariosController],
-  providers: [UsuariosService, Auth0AdministracionService, InvitacionesService],
+  providers: [UsuariosService, Auth0AdministracionService, InvitacionesService, SolicitudesDatosService],
 })
 export class UsuariosModule {}

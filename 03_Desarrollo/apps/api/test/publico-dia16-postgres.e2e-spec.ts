@@ -227,8 +227,8 @@ conPostgres('Día 16: API pública y vigencia con PostgreSQL', () => {
         ubicacion:
           'https://res.cloudinary.com/demo/image/upload/' + id + '.jpg',
         formato: 'jpeg',
-        ancho_px: 1200,
-        alto_px: 675,
+        ancho_px: 1280,
+        alto_px: 720,
         tamano_bytes: 20000,
         credito_origen: 'Crédito de biblioteca',
       })),
@@ -246,6 +246,10 @@ conPostgres('Día 16: API pública y vigencia con PostgreSQL', () => {
           nombre_publico_firma: 'Luis, coautor público',
         },
       ],
+    });
+    await prisma.usuario.update({
+      where: { id_usuario: editor },
+      data: { id_supervisor: supervisor },
     });
     app = modulo.createNestApplication();
     app.useLogger(false);
@@ -357,7 +361,7 @@ conPostgres('Día 16: API pública y vigencia con PostgreSQL', () => {
       }
       if (formato === 'columna') {
         expect(d.autores[0].biografia).toBe('Periodista cultural');
-        expect(d.autores[0].foto?.url).toContain('res.cloudinary.com');
+        expect(d.autores[0].foto?.url).toMatch(/^\/api\/publico\/imagenes\//);
       }
       if (formato === 'nota') expect(d.portada).toBeNull();
     },
